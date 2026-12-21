@@ -34,7 +34,7 @@ const IDLE_PRIORITY = 1
 const GESTURE_PRIORITY = 2
 const EMOTION_PRIORITY = 3
 
-/** Keeps only parameters that change something (exp3 files list many no-op entries). */
+/** Parses valid expression parameters, excluding no-op Add(0) and Multiply(1) entries. */
 export function parseExpression(json: unknown): ExpressionParameter[] {
   const parameters = (json as { Parameters?: unknown })?.Parameters
   if (!Array.isArray(parameters))
