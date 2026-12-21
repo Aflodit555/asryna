@@ -42,7 +42,7 @@ export interface Tool {
   run(args: Readonly<Record<string, unknown>>, context?: ToolExecutionContext): Promise<string | ToolResult>
 }
 
-/** The character's ability to use tools. */
+/** Capability granting the character a set of invocable tools. */
 export interface ToolCapability {
   readonly kind: 'tool'
   readonly tools: readonly Tool[]
