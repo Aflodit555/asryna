@@ -21,7 +21,7 @@ export interface Live2DRig {
   lipSyncIds: readonly string[]
   /** Expression name (as in model3.json) → the parameters it changes. */
   expressions: ReadonlyMap<string, readonly ExpressionParameter[]>
-  /** Plays once; emotion can interrupt a click, while clicks never interrupt a gesture. */
+  /** Plays once when priority allows; emotion can interrupt clicks, but clicks cannot interrupt gestures. */
   playMotion(name: string, reason?: 'interaction' | 'emotion'): Promise<boolean>
   /** Visits every available gesture before refilling; avoids consecutive repeats when possible. */
   playRandomMotion(): Promise<boolean>
