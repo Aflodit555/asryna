@@ -33,11 +33,18 @@ store.readStoredConfig = () => {
 // Redirect only the adapter's Vault destination; persisted user configuration remains intact.
 const mirror = require('./obsidian-control.cjs'), vault = path.join(path.dirname(base), 'isolated-vault')
 fs.mkdirSync(path.join(vault, '.obsidian'), { recursive: true })
-mirror.mirrorConfig = () => ({ enabled: true, vault })
+if (mode === 'brand') {
+  store.readStoredConfig = originalConfig
+} else mirror.mirrorConfig = () => ({ enabled: true, vault })
 const desktop = require('./desktop-app.cjs'), start = desktop.startDesktop
 desktop.startDesktop = async options => {
   let service
   try {
+    if (mode === 'brand') {
+      assert.equal(app.getPath('userData'), expected)
+      assert.equal(mirror.mirrorConfig(originalConfig()).vault, vault)
+      assert.equal(originalConfig().desktopAwareness.enabled, false)
+    }
     const win = await start({ ...options, show: false, noteV2: { resources, onService: value => { service = value } } })
     assert(!['lock', 'invalid'].includes(mode), 'Invalid/second instance unexpectedly opened')
     assert.equal(app.getPath('userData'), expected)
@@ -56,6 +63,12 @@ desktop.startDesktop = async options => {
         legacyBlocked: legacyBlocked && !d.memoryOrganization && !d.reflectionStorage && !d.memoryMigration };
     })()`)
     assert(result.bridge && result.snapshot && result.legacyBlocked, JSON.stringify(result))
+    if (mode === 'brand') {
+      assert.equal(app.getName(), 'Asryna')
+      assert.equal(new URL(web.getURL()).protocol, 'aisling:')
+      assert.equal(result.notes, 1)
+      assert.equal((await web.executeJavaScript('window.aislingDesktop.observationMemory.status()')).canRevoke, true)
+    }
     if (process.env.AISLING_PROFILE_EXPECT_NOTES) assert.equal(result.notes, Number(process.env.AISLING_PROFILE_EXPECT_NOTES))
     if (mode === 'concurrent') {
       const env = { ...process.env }; delete env.AISLING_DEV_PROFILE
@@ -72,7 +85,7 @@ desktop.startDesktop = async options => {
     clearTimeout(timeout); app.quit()
     return win
   } catch (error) {
-    if (mode === 'lock' && error.message === 'The Aisling Profile is already in use by another instance.') console.log('p2-smoke:lock-blocked')
+    if (mode === 'lock' && error.message === 'The Asryna Profile is already in use by another instance.') console.log('p2-smoke:lock-blocked')
     else if (mode === 'invalid' && /unified|database|formation-jobs|erase-journal|authority/i.test(error.message)) console.log('p2-smoke:invalid-blocked')
     else { failed = true; console.error(error); process.exitCode = 1 }
     clearTimeout(timeout)

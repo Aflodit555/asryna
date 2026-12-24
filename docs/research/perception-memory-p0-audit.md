@@ -6,7 +6,7 @@
 
 ## 1. 基线与实际链路
 
-工作区为 `D:/Project/demo/project_Aisling`，初始 `git status --short --branch` 仅显示 `## main...origin/main`，无暂存、修改或未跟踪文件。HEAD 提交说明为 `Require an explicitly configured Obsidian Vault`。根包与 App 包均声明 **0.4.0**，本地无 `v0.4*` 标签，`git describe` 为 `v0.3.9-33-g3d43f98`。`origin/main` 指本地跟踪引用。Kernel 的 gitlink 和已检出的子模块均为 `d52f57ff9bde3b24cad780dd0bb3a5384f758098`。 [版本](../../package.json#L1) · [发布基线](../release-v0.4.0.md)
+工作区为 `<repo>/project_Aisling`，初始 `git status --short --branch` 仅显示 `## main...origin/main`，无暂存、修改或未跟踪文件。HEAD 提交说明为 `Require an explicitly configured Obsidian Vault`。根包与 App 包均声明 **0.4.0**，本地无 `v0.4*` 标签，`git describe` 为 `v0.3.9-33-g3d43f98`。`origin/main` 指本地跟踪引用。Kernel 的 gitlink 和已检出的子模块均为 `d52f57ff9bde3b24cad780dd0bb3a5384f758098`。 [版本](../../package.json#L1) · [发布基线](../release-v0.4.0.md)
 
 ```mermaid
 flowchart TD

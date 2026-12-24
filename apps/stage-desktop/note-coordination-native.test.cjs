@@ -65,7 +65,9 @@ test('Formation really queries persisted vectors, fuses candidates, reuses Recal
     const snapshot = await f.service.recallSnapshot()
     assert((await f.service.recallCandidates('停止继续使用检索程序。', snapshot.version)).candidates.some(c => c.noteId === f.ids[0] && c.channels.includes('embedding')))
     assert.equal(calls, 1)
-    assert.equal(JSON.parse(fs.readFileSync(path.join(f.profile, 'note-formation-jobs.v1.json'))).queryEmbeddingCalls.length, 1)
+    // Repeated foreground recall reuses the in-memory query vector cache without extra provider calls or synchronous job-state writes.
+    assert((await f.service.recallCandidates('停止继续使用检索程序。', snapshot.version)).candidates.some(c => c.noteId === f.ids[0] && c.channels.includes('embedding')))
+    assert.equal(calls, 1)
     await f.service.fail(job.id, job.attempt, 'invalid-json'); await f.service.retry(job.id, job.attempt); job = await f.service.next(false)
     f.configure(undefined)
     assert.equal((await f.service.prepare(job.id, job.attempt, [])).notes.length, 0)

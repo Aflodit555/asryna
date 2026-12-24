@@ -104,9 +104,9 @@ it.each([
   ['not JSON', 'invalid-json', 'parse'],
   ['{"items":[{},{},{},{}]}', 'proposal-shape', 'parse'],
   [JSON.stringify({ items: [{ action: 'ADD', target: null, reason: 'synthetic', draft: {
-    content: '我喜欢蓝色。', kind: 'preference', basis: 'direct', subject: 'S1', eventTime: null,
+    content: '我喜欢蓝色。', kind: 'preference', basis: 'direct', subject: 'S1', eventTime: { kind: 'date', date: '2026-02-20' },
     tags: ['蓝色'], sources: [{ label: 'E1', quote: '我喜欢蓝色。' }],
-  }, semantic: { relation: 'independent', target: null, scope: '', sources: [], targetSources: [] } }] }), 'semantic-shape', 'parse'],
+  } }] }), 'draft-date-not-in-quote', 'parse'],
 ] as const)('keeps response and contract errors distinct without submitting invalid output: %s', async (text, code, phase) => {
   const session: ConversationSession = { id: 'synthetic', title: '', createdAt: 1, updatedAt: 1,
     messages: [{ role: 'user', content: '我喜欢蓝色。' }] }
@@ -146,4 +146,34 @@ it('classifies a timed-out request separately and sends exactly one failure ackn
     await vi.advanceTimersByTimeAsync(45000)
     expect(bridge.fail).toHaveBeenCalledExactlyOnceWith('batch', 1, { code: 'timeout', phase: 'provider' })
   } finally { runner.setProvider(undefined); vi.useRealTimers() }
+})
+
+it('enriches interactive visual observations asynchronously with attributed [Visual] facts and never sends raw images over IPC', async () => {
+  const recorded: unknown[] = []
+  const bridge: NoteFormationBridge = {
+    delivered: vi.fn(async () => {}), flush: vi.fn(async () => {}),
+    next: vi.fn(async () => null), prepare: vi.fn(async () => { throw new Error('unused') }),
+    submit: vi.fn(async () => {}), fail: vi.fn(async () => {}),
+    recordInteractiveObservation: vi.fn(async obs => { recorded.push(obs); return { accepted: true } }),
+  }
+  const complete = vi.fn(async (_req: unknown) => ({ text: '- 聊天窗口展示了猫咪惊讶表情包（😮）与恶魔表情包（😈）' }))
+  const runner = createNoteFormation(bridge, () => [], () => undefined, () => false, () => true)
+  try {
+    runner.setProvider({ id: 'multimodal', supportsImages: true, complete })
+    runner.recordInteractiveObservation({
+      kind: 'desktop',
+      observedAt: Date.now(),
+      app: 'AyuGram',
+      title: '紫雯 黄 – (17347)',
+      excerpt: '',
+      sourceStamp: 'stamp-1',
+      transientImage: { mimeType: 'image/jpeg', data: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]).buffer },
+    })
+    await vi.waitFor(() => expect(bridge.recordInteractiveObservation).toHaveBeenCalledOnce())
+    expect(complete).toHaveBeenCalledOnce()
+    expect(complete.mock.calls[0]![0]).toMatchObject({ desktopEvidence: true, enableThinking: false, temperature: 0 })
+    const sent = recorded[0] as Record<string, unknown>
+    expect(sent.transientImage).toBeUndefined()
+    expect(sent.excerpt).toBe('[Visual] 聊天窗口展示了猫咪惊讶表情包（😮）与恶魔表情包（😈）')
+  } finally { runner.setProvider(undefined) }
 })

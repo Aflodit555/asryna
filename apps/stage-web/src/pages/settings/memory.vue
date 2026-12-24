@@ -3,11 +3,15 @@ import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { t } from '../../i18n'
 import ConsentDialog, { type ConsentTopic } from '../../components/settings/ConsentDialog.vue'
 import EmbeddingForm from '../../components/settings/EmbeddingForm.vue'
+import FormationRecovery from '../../components/settings/FormationRecovery.vue'
 import ModuleToggle from '../../components/settings/ModuleToggle.vue'
 import ObsidianMirror from '../../components/settings/ObsidianMirror.vue'
 import { useSettingsStore } from '../../stores/settings'
+import { useStageStore } from '../../stores/stage'
+import { formationFailure } from '../../../../stage-desktop/note-formation-errors.mjs'
 
 const settings = useSettingsStore()
+const stage = useStageStore()
 const bridge = window.aislingDesktop?.noteReview
 const mirror = window.aislingDesktop?.obsidianMirror
 const observationBridge = window.aislingDesktop?.observationMemory
@@ -16,6 +20,7 @@ type Status = Awaited<ReturnType<NonNullable<typeof bridge>['list']>>
 const state = ref<Status>()
 const busy = ref(false)
 const feedback = ref('')
+const error = ref(false)
 const visibleReviews = ref(2)
 
 const observationDialog = ref<InstanceType<typeof ConsentDialog>>()
@@ -40,7 +45,7 @@ const observationTopics = computed<ConsentTopic[]>(() => [
   {
     icon: '◈',
     title: 'What is remembered',
-    description: t('Selected visible text from the active window and playing media metadata when observed or checked with Aisling.'),
+    description: t('Selected visible text from the active window and playing media metadata when observed or checked with Asryna.'),
   },
   {
     icon: '↗',
@@ -52,12 +57,12 @@ const observationTopics = computed<ConsentTopic[]>(() => [
   {
     icon: '⌁',
     title: 'Retention and purpose',
-    description: t('Stored locally for up to 30 days to help Aisling recall shared context across conversations.'),
+    description: t('Raw screen and media observations are cached locally and compacted or cleared after up to 30 days. Formed long-term memory Notes stay in your local memory network until you turn off observation memory or delete them.'),
   },
   {
     icon: '⛨',
     title: 'You stay in control',
-    description: t('Turn off observation memory at any time to stop new collection and delete stored observations and their vector index.'),
+    description: t('Turning off Desktop Awareness stops new capture while keeping existing memories. Turning off observation memory at any time stops new collection and immediately deletes all local raw observations, compacted provenance records, observation Notes, links, vector index, and mirrored Obsidian files. External cloud sync or Git history copies are not controlled by Asryna local erasure.'),
   },
 ])
 
@@ -67,9 +72,9 @@ async function refresh() {
   checking = true
   try {
     const snapshot = await bridge.list()
-    if (ticket === request) state.value = snapshot
+    if (ticket === request) { state.value = snapshot; error.value = false }
   } catch {
-    if (ticket === request) state.value = undefined
+    if (ticket === request) { state.value = undefined; error.value = true }
   } finally { checking = false }
 }
 
@@ -143,12 +148,32 @@ async function decide(key: string, approved: boolean) {
   finally { busy.value = false; await refresh() }
 }
 
+async function retry(id: string, attempt: number) {
+  if (!bridge || busy.value) return
+  busy.value = true
+  feedback.value = ''
+  try {
+    const result = await bridge.retry(id, attempt)
+    if (result === 'queued') stage.wakeFormation()
+    feedback.value = result === 'queued' ? 'Memory will be processed again.'
+      : result === 'completed' ? 'Saved result checked.' : 'Could not resume memory processing.'
+  } catch (err) {
+    feedback.value = formationFailure(err).code === 'formation-job-limit'
+      ? 'Memory processing is unavailable; existing records were kept.' : 'Could not resume memory processing.'
+  }
+  finally { busy.value = false; await refresh() }
+}
+
+const observationStatusText = computed(() => observationNote.value
+  || (observationStatus.value?.state === 'route-changed'
+    ? 'The Chat route changed. Review the new route and authorize again.' : ''))
+
 watch(() => settings.config, refreshObservation, { immediate: true, deep: true })
 const proposals = computed(() => state.value?.items.slice(0, visibleReviews.value) ?? [])
 watch(() => state.value?.pending, pending => { if (!pending) visibleReviews.value = 2 })
 watch(() => memory.value.enabled, enabled => {
   if (enabled) void refresh()
-  else { request++; state.value = undefined; feedback.value = ''; visibleReviews.value = 2 }
+  else { request++; state.value = undefined; error.value = false; feedback.value = ''; visibleReviews.value = 2 }
 })
 
 let timer: ReturnType<typeof setInterval> | undefined
@@ -177,7 +202,7 @@ const bases: Record<string, string> = { direct: 'Direct evidence', inferred: 'In
 <template>
   <div class="settings-module memory-page">
     <h2 class="page-title">{{ t('Memory') }}</h2>
-    <p class="page-sub">{{ t('Let Aisling remember your conversations and shared experiences.') }}</p>
+    <p class="page-sub">{{ t('Let Asryna remember your conversations and shared experiences.') }}</p>
 
     <ModuleToggle label="Memory" :enabled="memory.enabled" @change="toggleMemory" />
 
@@ -186,11 +211,16 @@ const bases: Record<string, string> = { direct: 'Direct evidence', inferred: 'In
       label="Observation memory"
       :enabled="observationStatus?.state === 'enabled'"
       :disabled="observationBusy || !memory.enabled"
-      :status="observationNote"
+      :status="observationStatusText"
       @change="toggleObservation"
     />
 
     <ObsidianMirror v-if="mirror" />
+    <p v-if="mirror && memory.obsidianMirror?.enabled" class="memory-state mirror-scope">{{ t('Read-only local mirror of authorized memories (excluding raw screen logs). External cloud sync or Git history copies are not controlled by Asryna local erasure.') }}</p>
+
+    <p v-if="memory.enabled && bridge && (error || state?.unavailable)" class="memory-state" role="status">{{ t('Memory is temporarily unavailable.') }}</p>
+    <p v-if="memory.enabled && bridge && feedback" class="memory-state" role="status">{{ t(feedback) }}</p>
+    <FormationRecovery v-if="memory.enabled && memory.formationEnabled !== false && bridge && state?.formation" :state="state.formation" :busy="busy" @retry="retry" />
 
     <details class="advanced-settings memory-advanced">
       <summary>
@@ -203,7 +233,6 @@ const bases: Record<string, string> = { direct: 'Direct evidence', inferred: 'In
     </details>
 
     <template v-if="memory.enabled && bridge && state?.pending">
-      <p v-if="feedback" class="memory-state" role="status">{{ t(feedback) }}</p>
       <section class="review" aria-labelledby="review-title">
         <h3 id="review-title" class="module-section-title">{{ t('Review proposals') }}<span> ({{ state.pending }})</span></h3>
         <article v-for="item in proposals" :key="item.key" :data-review-key="item.key">
@@ -235,8 +264,8 @@ const bases: Record<string, string> = { direct: 'Direct evidence', inferred: 'In
     <ConsentDialog
       ref="observationDialog"
       id="observation-memory-agreement"
-      title="Let Aisling remember shared desktop observations"
-      subtitle="Observation memory lets Aisling turn selected screen and media observations into long-term memories so she can recall them in later conversations."
+      title="Let Asryna remember shared desktop observations"
+      subtitle="Observation memory lets Asryna turn selected screen and media observations into long-term memories so she can recall them in later conversations."
       :topics="observationTopics"
       checkbox-label="I’ve read and agree to the observation memory description."
       :busy="observationBusy"

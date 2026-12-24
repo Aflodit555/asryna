@@ -9,6 +9,8 @@ console.log(`[desktop] electron version: ${process.versions.electron}`)
 
 Promise.resolve().then(() => {
   const requireUnifiedProfile = require('./desktop-profile.cjs').configureDefaultProfile(app)
+  // Resolve the legacy profile and Chromium storage before changing the display name.
+  app.setName('Asryna')
   return startDesktop({ show: true, diagnostics: true, noteOnlyForNewProfiles: true, requireUnifiedProfile })
 }).catch((error) => {
   console.error('[desktop] startup failed:', error)

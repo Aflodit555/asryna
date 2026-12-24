@@ -21,6 +21,8 @@ export interface ToolObservation {
   readonly artist?: string
   readonly excerpt?: string
   readonly sourceStamp?: string
+  /** Strictly transient in-memory visual snapshot for async factual description; never persisted or sent over IPC. */
+  readonly transientImage?: ImageInput
 }
 
 export interface ToolResult {
@@ -42,7 +44,7 @@ export interface Tool {
   run(args: Readonly<Record<string, unknown>>, context?: ToolExecutionContext): Promise<string | ToolResult>
 }
 
-/** Capability granting the character a set of invocable tools. */
+/** The character's ability to use tools. */
 export interface ToolCapability {
   readonly kind: 'tool'
   readonly tools: readonly Tool[]

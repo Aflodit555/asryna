@@ -12,7 +12,7 @@
 
 | 项目 | 核查结果 |
 | --- | --- |
-| 工作区与代码 | `D:/Project/demo/project_Aisling`，`feature/perception-memory`，HEAD `8b830d240b2449ac0cbb6a96a1a0ce95527bf3a8`。读取的 `main` 引用为 `3d43f98cea8076184f13850b7183042a2c69a11c`。审计前工作树干净。 |
+| 工作区与代码 | `<repo>/project_Aisling`，`feature/perception-memory`，HEAD `8b830d240b2449ac0cbb6a96a1a0ce95527bf3a8`。读取的 `main` 引用为 `3d43f98cea8076184f13850b7183042a2c69a11c`。审计前工作树干净。 |
 | 启动方式与构建 | `pnpm start:desktop` 的父子进程链可见，实际启动器为 `dev-desktop.mjs --prod`，Electron 44.4.3，Main PID 35676，Renderer PID 35468。构建目录的 Renderer HTML 与 `memory-DbsD1BHb.js` 同为 18:04:22 写入，早于该 Renderer 启动，包含 P3 的授权成功文案。窗口版本号沿用 0.4.0。启动方式、时间和产物均与 P3 构建一致。运行中进程无可读的嵌入 commit ID，无法独立证明所有已加载字节均来自该 commit。 |
 | 实际 Profile | Electron 子进程与 Worker 23624 都指向 `%LOCALAPPDATA%/Aisling-P3-test-20261211-083221`。早前截图所示的默认 Profile 是另一次启动。此次核查使用的路径经过运行中 Worker 确认。隔离副本的 Obsidian 镜像为关。 |
 | Worker | 实际运行工作区内 `.local/memory-database/runtime/node.exe`，版本 24.12.0。准备目录通过当前源码资源一致性检查，本地 LadybugDB 为 0.22.1，存储版本 49。Main 对 Worker 的 ready 握手还会校验 Node、架构、LadybugDB 版本及 Schema。普通 Note 的提交提供了本轮实际读写成功的对照。 |

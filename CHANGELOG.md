@@ -1,5 +1,11 @@
 # Changelog
 
+## v0.4.2 (unreleased)
+
+- Project Aisling becomes Asryna. The desktop host retains the existing profile, renderer origin and Obsidian mirror directory.
+- Integrate consented desktop and media observations into Note formation, retrieval and mirror projection. Preserve source evidence and recover interrupted work on restart.
+- Include on-demand desktop and media tools and optional read-only workspace access.
+
 ## v0.4.0
 
 ### Desktop Awareness integration

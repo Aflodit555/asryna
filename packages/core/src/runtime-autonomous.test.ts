@@ -167,3 +167,53 @@ it('sends labeled window images through the real adapter once, and drops revoked
   expect(fallbackWire.messages[1].content).toHaveLength(2)
   expect(JSON.parse(fallbackWire.messages[1].content[0].text).visualEvidence).toMatchObject([{ evidenceId: 'image-current', attachmentIndex: 0 }])
 })
+
+it('injects bounded historicalMemory into autonomous evaluation with anti-intrusion policy and authorization fences', async () => {
+  const diagnostics: Array<Record<string, unknown>> = []
+  const complete = vi.fn(async (_request: ChatCompletionRequest) => ({
+    text: '{"decision":"deliver","text":"You are back on Atlas—did that index error clear up?"}',
+  }))
+  const memoryLease = new AbortController()
+  const runtime = createCharacterRuntime({
+    character,
+    getChatProvider: () => ({ id: 'mock', complete }),
+    getDesktopMemorySignal: () => memoryLease.signal,
+    diagnostic: record => diagnostics.push(record as unknown as Record<string, unknown>),
+  })
+
+  const memPayload = JSON.stringify([
+    { kind: 'open-question', source: 'past-conversation', content: 'User said Atlas export failed with missing map-index.' },
+  ])
+  const turn = await runtime.ingest(stimulus, {
+    ...context,
+    memory: { content: memPayload, usesDesktop: true, isCurrent: async () => true },
+  })
+
+  expect(turn.status).toBe('completed')
+  expect(turn.memoryContextUsed).toBe(true)
+  expect(turn.observationMemoryDerived).toBe(true)
+  expect(turn.output?.text).toContain('Atlas')
+  const [req] = complete.mock.calls[0]!
+  expect(req.messages[0]!.content).toContain('historicalMemory contains bounded past Notes')
+  expect(req.messages[0]!.content).toContain('does NOT obligate speaking')
+  expect(JSON.parse(req.messages[1]!.content!).historicalMemory).toHaveLength(1)
+  expect(diagnostics.some(d => d.type === 'context-assembled' && d.noteIncluded === true && d.reason === 'candidate-with-memory')).toBe(true)
+
+  // Stale or oversized memory is dropped cleanly without breaking the autonomous turn.
+  const staleTurn = await runtime.ingest(stimulus, {
+    ...context,
+    memory: { content: memPayload, isCurrent: () => false },
+  })
+  expect(staleTurn.memoryContextUsed).toBeUndefined()
+  expect(JSON.parse(complete.mock.calls[1]![0].messages[1]!.content!).historicalMemory).toBeUndefined()
+
+  // Revoked desktop memory lease blocks observation-derived autonomous memory.
+  memoryLease.abort('revoked')
+  const revokedTurn = await runtime.ingest(stimulus, {
+    ...context,
+    memory: { content: memPayload, usesDesktop: true, isCurrent: () => true },
+  })
+  expect(revokedTurn.memoryContextUsed).toBeUndefined()
+  expect(revokedTurn.observationMemoryDerived).toBeUndefined()
+  expect(JSON.parse(complete.mock.calls[2]![0].messages[1]!.content!).historicalMemory).toBeUndefined()
+})

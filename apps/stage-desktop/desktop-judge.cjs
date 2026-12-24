@@ -10,7 +10,7 @@ const INTENSITY_MAX = 3
 const emotionQuestions = {
   emotion: {
     type: 'choice',
-    instructions: 'Which emotion would Aisling visibly show right now? Judge mainly from her latest message in the conversation; earlier messages and the desktop are background.',
+    instructions: 'Which emotion would Asryna visibly show right now? Judge mainly from her latest message in the conversation; earlier messages and the desktop are background.',
     criteria: {
       joy: 'Happy, amused, pleased, affectionate, playful, excited or pleasantly surprised.',
       sad: 'Sad, disappointed, apologetic, lonely or worried.',
@@ -21,7 +21,7 @@ const emotionQuestions = {
   },
   intensity: {
     type: 'score',
-    instructions: 'How strongly does Aisling show that emotion right now?',
+    instructions: 'How strongly does Asryna show that emotion right now?',
     criteria: [
       'Not at all: calm, neutral or matter-of-fact.',
       'Slightly: a faint tint a viewer might barely notice.',
@@ -68,7 +68,7 @@ function createTypeSafeJudge(options = {}) {
     }
   }
 
-  /** Emotion Aisling shows, from recent ordinary conversation. */
+  /** Emotion Asryna shows, from recent ordinary conversation. */
   async function judgeEmotion(input, signal, apiKey, onFetch = undefined) {
     const key = resolveKey(apiKey)
     if (!key)

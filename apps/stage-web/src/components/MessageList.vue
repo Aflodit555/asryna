@@ -29,7 +29,7 @@ watch(
 
 <template>
   <div ref="container" class="messages">
-    <p v-if="messages.length === 0" class="empty">{{ t('Aisling is waiting. Say hello.') }}</p>
+    <p v-if="messages.length === 0" class="empty">{{ t('Asryna is waiting. Say hello.') }}</p>
     <div
       v-for="(message, index) in messages"
       :key="index"
@@ -37,7 +37,7 @@ watch(
       :class="`is-${message.role}`"
     >
       <span class="role">
-        {{ t(message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Aisling' : 'Error') }}
+        {{ t(message.role === 'user' ? 'You' : message.role === 'assistant' ? 'Asryna' : 'Error') }}
       </span>
       <p class="content">{{ message.role === 'error' ? t(message.content) : message.content }}</p>
     </div>

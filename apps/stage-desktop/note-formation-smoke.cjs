@@ -71,8 +71,26 @@ async function until(predicate, description) {
         }
         throw new Error('Observation authorization UI did not reach the expected state')
       }
-      const body = () => document.querySelector('.observation-settings')
-      const button = label => [...(body()?.querySelectorAll('button') ?? [])].find(node => node.textContent.trim() === label)
+      const row = () => [...document.querySelectorAll('.settings-module > .module-toggle')]
+        .find(node => node.textContent?.includes('Observation memory'))
+      const toggle = () => row()?.querySelector('input[type="checkbox"]')
+      const dialogEl = () => document.querySelector('dialog.consent-dialog[open]')
+      const confirmObservation = async expectedError => {
+        if (!dialogEl()) {
+          ;(await wait(() => { const input = toggle(); return input && !input.disabled && !input.checked ? input : null })).click()
+          await wait(() => dialogEl())
+        }
+        const checkbox = await wait(() => dialogEl()?.querySelector('.agreement-check input[type="checkbox"]'))
+        if (!checkbox.checked) checkbox.click()
+        const submit = await wait(() => {
+          const btn = dialogEl()?.querySelector('button[type="submit"]')
+          return btn && !btn.disabled ? btn : null
+        })
+        submit.click()
+        if (expectedError) await wait(() => dialogEl()?.querySelector('.agreement-status')?.textContent?.includes(expectedError))
+        else await wait(() => !dialogEl() && toggle()?.checked === true)
+        return (await bridge.observationMemory.status()).state
+      }
       const expect = (value, expected) => { if (value !== expected) throw new Error(value + ' != ' + expected) }
       await wait(() => settings.loaded)
       if (authorize) {
@@ -89,30 +107,30 @@ async function until(predicate, description) {
         expect(bridge.storage.setItem(configKey, JSON.stringify(forged)), true)
         expect((await bridge.observationMemory.set(true, 'different-route')).state, 'not-authorized')
         await $router.push({ name: 'settings-memory' })
-        await wait(() => button('Allow observation memory'))
-        window.observationTestClick = async expected => {
-          ;(await wait(() => button('Allow observation memory'))).click()
-          await wait(() => body()?.textContent.includes(expected))
-          return (await bridge.observationMemory.status()).state
-        }
+        await wait(() => { const input = toggle(); return input && !input.disabled })
+        window.observationTestClick = confirmObservation
       } else {
         await $router.push({ name: 'settings-memory' })
-        await wait(() => body()?.textContent.includes('Observation memory is enabled.'))
+        await wait(() => toggle()?.checked === true)
+        expect((await bridge.observationMemory.status()).state, 'enabled')
         await settings.setMemoryFormationEnabled(false)
-        await wait(() => body()?.textContent.includes('Enable Desktop Awareness and Formation'))
+        await wait(() => toggle()?.checked === false)
+        expect((await bridge.observationMemory.status()).state, 'prerequisites')
         await settings.setMemoryFormationEnabled(true)
-        await wait(() => body()?.textContent.includes('Observation memory is enabled.'))
+        await wait(() => toggle()?.checked === true)
+        expect((await bridge.observationMemory.status()).state, 'enabled')
         const route = { ...settings.config.consciousness }
         await settings.saveConsciousness({ ...route, model: 'new-fixture' })
-        await wait(() => body()?.textContent.includes('The Chat route changed.'))
+        await wait(() => row()?.textContent?.includes('The Chat route changed.'))
+        expect((await bridge.observationMemory.status()).state, 'route-changed')
         await settings.saveConsciousness(route)
         await settings.acceptDesktopAwarenessConsent(settings.chatRecipient)
         await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, enabled: true })
         expect((await bridge.observationMemory.status()).state, 'route-changed')
-        ;(await wait(() => button('Allow observation memory'))).click()
-        await wait(() => body()?.textContent.includes('Observation memory is enabled.'))
-        ;(await wait(() => button('Turn off and delete observations'))).click()
-        await wait(() => body()?.textContent.includes('Observation memory has not been authorized.'))
+        expect(await confirmObservation(), 'enabled')
+        ;(await wait(() => { const input = toggle(); return input && !input.disabled && input.checked ? input : null })).click()
+        await wait(() => toggle()?.checked === false)
+        expect((await bridge.observationMemory.status()).state, 'not-authorized')
       }
     }
     const authorizing = phase === 'observation-authorize'
@@ -124,7 +142,7 @@ async function until(predicate, description) {
         assert.equal(await run(text => window.observationTestClick(text), 'Could not save observation memory settings.'), 'not-authorized')
         assert.equal(stored().memory.observation, undefined)
       } finally { fs.rmdirSync(temporaryConfig) }
-      assert.equal(await run(text => window.observationTestClick(text), 'Observation memory is enabled.'), 'enabled')
+      assert.equal(await run(() => window.observationTestClick()), 'enabled')
       const id = stored().memory.observation.id
       assert.match(id, /^[a-f0-9-]{36}$/)
       assert.equal(await run(value => window.aislingDesktop.storage.setItem('aisling.config.v1', value), stale), true)
@@ -402,7 +420,7 @@ async function until(predicate, description) {
     const capture = async (name, language, theme) => {
       await invoke('language', language)
       await js('document.documentElement.dataset.theme = '+JSON.stringify(theme))
-      await waitUi("[...document.querySelectorAll('.settings-module > .module-toggle')].length === 4")
+      await waitUi("[...document.querySelectorAll('.settings-module > .module-toggle')].length === 3")
       const dimensions = await js(`({ rows:[...document.querySelectorAll('.settings-module > .module-toggle')].map(row=>({
         height:row.getBoundingClientRect().height, right:row.querySelector('input[type=checkbox]').getBoundingClientRect().right })),
         background:getComputedStyle(document.body).backgroundColor, recovery:!!document.querySelector('.formation-recovery'),
@@ -499,7 +517,7 @@ async function until(predicate, description) {
       else if(++attempts>200){clearInterval(timer);reject(new Error('Completed recovery did not leave the compact list'))}
     },25)})`)
     await assert.rejects(web.executeJavaScript('window.aislingDesktop.noteReview.retry({}, 0)'), /invalid-retry/)
-    await web.executeJavaScript(`document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('settings').setMemoryFormationEnabled(false)`)
+    await web.executeJavaScript(`document.querySelector('#app').__vue_app__.config.globalProperties.$pinia._s.get('settings').setMemoryEnabled(false)`)
     await assert.rejects(web.executeJavaScript('window.aislingDesktop.noteFormation.next("invalid")'), /invalid-organization-allowance/)
     const first = jobs()[0]
     assert.equal(await web.executeJavaScript(`window.aislingDesktop.noteReview.retry(${JSON.stringify(first.id)}, ${first.attempts})`), 'not-failed')
@@ -511,7 +529,7 @@ async function until(predicate, description) {
     },25)})`)
     await invoke('openMemory')
     await web.executeJavaScript(`new Promise((resolve,reject)=>{let attempts=0;const timer=setInterval(()=>{
-      const body=document.querySelector('.settings-module');if(body?.textContent.includes('形成')&&!body.textContent.includes('Processing failed')&&!document.querySelector('.formation-recovery')&&!document.querySelector('#review-title')){clearInterval(timer);resolve()}
+      const body=document.querySelector('.settings-module');if(body?.textContent.includes('记忆')&&!body.textContent.includes('Processing failed')&&!document.querySelector('.formation-recovery')&&!document.querySelector('#review-title')){clearInterval(timer);resolve()}
       else if(++attempts>200){clearInterval(timer);reject(new Error('Historical failures polluted the disabled Formation UI'))}
     },25)})`)
     const other = new WebContentsView({ webPreferences: { preload: path.join(__dirname, 'preload.cjs'), sandbox: true,

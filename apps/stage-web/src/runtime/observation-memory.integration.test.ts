@@ -10,7 +10,7 @@ import { createAislingRuntime } from './aisling'
 import { createNoteFormation, type NoteFormationBridge } from './note-formation'
 import { prepareNoteV2Recall, type NoteV2RecallBridge } from './note-v2-recall'
 import { observationContext, observationField, observationGrant, observationKey, observationLine, observationProposals, observationRetentionMs, observationText,
-  validObservation, type ObservationEvidenceRef, type ObservationGrant, type ObservationSource } from '../../../stage-desktop/observation-contract.mjs'
+  validObservation, type ObservationEvidenceRef, type ObservationGrant, type RawObservationSource } from '../../../stage-desktop/observation-contract.mjs'
 
 const localRequire = createRequire(import.meta.url)
 const { createNoteFormationService } = localRequire('../../../stage-desktop/note-formation.cjs')
@@ -53,6 +53,21 @@ it('binds exact lines and admits old proposals only during recovery', () => {
     .toBe('Atlas build finished with 2 warnings\nFont fallback still pending export check')
   expect(observationText('Header\n1797163402389\nVisible diagnostic note\nFooter'))
     .toBe('Header\nVisible diagnostic note\nFooter')
+  // Long webpage text (>3000 chars) preserves informative lines while still failing closed on secrets anywhere in the page.
+  const longPage = [
+    'Rust Ownership Documentation - Understanding Borrowing Rules',
+    ...Array.from({ length: 80 }, (_, i) => `Section ${i + 1}: Detailed prose explaining lifetime elision and borrow checker rules across modules.`),
+    'Summary: Mutable references cannot alias active immutable references.',
+  ].join('\n')
+  expect(longPage.length).toBeGreaterThan(5000)
+  const extracted = observationText(longPage)
+  expect(extracted).toContain('Rust Ownership Documentation')
+  expect(extracted).toContain('Mutable references cannot alias')
+  expect(extracted!.length).toBeLessThanOrEqual(706)
+  expect(observationText(longPage + '\nHidden footer password: secretValue123')).toBeUndefined()
+  expect(observationText('Long single paragraph explaining WebGPU shader cache warmup behavior without line breaks. '.repeat(50)))
+    .toContain('Long single paragraph explaining WebGPU')
+  expect(observationText('Long single paragraph with email dev@example.com hidden late. '.repeat(60))).toBeUndefined()
   expect(observationField('PR #20261214 - dev@example.com - commit 54b8fbfdfd5b5f95e3ce7859f12d5c54ea7c9e03', 200))
     .toBe('PR #[redacted] - [redacted] - commit [redacted]')
   expect(observationField('1Password - Master Password', 200)).toBeUndefined()
@@ -100,6 +115,84 @@ it('marks a known sampling gap and keeps its two sides separate', () => {
       expect(out?.title).toBe('Issue #[redacted] - [redacted]')
       expect(validObservation(out)).toBe(true)
     }
+  }
+})
+
+it('keeps observations at capacity when Worker evidence cannot be verified, and records explicit revocation', async () => {
+  const { assertMemoryAuthority } = localRequire('../../../stage-desktop/memory-authority.cjs')
+  const { hash } = localRequire('../../../stage-desktop/memory-database/erasure.cjs')
+  const { observationRef } = localRequire('../../../stage-desktop/memory-evidence.cjs')
+  const profile = realpathSync(mkdtempSync(join(realpathSync(tmpdir()), 'aisling-observation-fifo-')))
+  assertMemoryAuthority(profile, true)
+  let grant: ObservationGrant | undefined = { version: 2, recipient: 'synthetic-fixture', id: randomUUID() }
+  const grantKey = hash([grant.version, grant.recipient, grant.id])
+  let clock = Date.UTC(2026, 11, 14, 7, 0)
+  const formedRows: Array<RawObservationSource & { id: string; grant: string; scope: string }> = []
+  const formedBatches = []
+  for (let i = 0; i < 6; i++) {
+    clock += 60_000
+    const row = {
+      kind: 'media-playback' as const,
+      id: `desktop-observation-${randomUUID()}`,
+      grant: grantKey,
+      scope: hash(['media-playback', 'cloudmusic', `Song ${i}`, 'Artist']),
+      app: 'cloudmusic',
+      title: `Song ${i}`,
+      endedBy: 'interactive' as const,
+      states: [{ value: `Playing: Song ${i} — Artist (cloudmusic)`, firstAt: clock, lastAt: clock, firstSequence: 1, lastSequence: 1, count: 1 }],
+    }
+    formedRows.push(row)
+    formedBatches.push({
+      id: randomUUID(),
+      sessionId: row.id,
+      evidence: [observationRef(row)],
+      units: 1,
+      attempts: 1,
+      status: 'completed',
+      history: [{ attempt: 1, startedAt: clock, endedAt: clock + 200, outcome: 'completed' }],
+      items: [{ action: 'ADD', status: 'applied', reason: 'committed', operationId: randomUUID(), noteId: randomUUID(), formedAt: clock + 200, citedPositions: [1], fingerprint: 'a'.repeat(64) }],
+    })
+  }
+  writeFileSync(join(profile, 'note-formation-jobs.v1.json'), JSON.stringify({ version: 1, progress: {}, batches: formedBatches }))
+  let storeData: Record<string, string> = {
+    'aisling.conversations.v1': JSON.stringify({ sessions: [] }),
+    [observationKey]: JSON.stringify(formedRows),
+  }
+  const diag: Array<{ phase: string; reason: string; count?: number }> = []
+  const service = createNoteFormationService({
+    profile,
+    resources: join(profile, 'unavailable-worker'),
+    readData: () => structuredClone(storeData),
+    writeData: (next: Record<string, string>) => { storeData = structuredClone(next) },
+    consent: () => true,
+    autonomous: false,
+    now: () => clock,
+    observationGrant: () => grant,
+    observationActive: () => true,
+    observationCapacity: 6,
+    observationDiagnostic: (phase: string, reason: string, count?: number) => diag.push({ phase, reason, count }),
+  })
+  try {
+    clock += 60_000
+    // A completed job record alone cannot establish the actual evidence referenced by the Worker.
+    const triggered = service.recordInteractiveObservation({
+      kind: 'media', app: 'cloudmusic', title: 'Song 6', artist: 'Artist', observedAt: clock,
+    })
+    expect(triggered).toEqual({ accepted: false, reason: 'capacity' })
+    expect(diag.some(entry => entry.reason === 'compacted')).toBe(false)
+    expect(JSON.parse(storeData[observationKey]!)).toEqual(formedRows)
+    expect(() => readFileSync(join(profile, 'memory-erasure.v1.json'), 'utf8')).toThrow()
+
+    // Explicit revocation still records the privacy intent before reaching the Worker.
+    grant = undefined
+    service.observationAuthorizationChanged()
+    const journal = JSON.parse(readFileSync(join(profile, 'memory-erasure.v1.json'), 'utf8'))
+    expect(journal.pending).toHaveLength(1)
+    expect(journal.pending[0].steps[0].sessionIds).toContain(formedRows[0]!.id)
+    expect(journal.pending[0].steps[0].sessionIds).toContain(formedRows.at(-1)!.id)
+  } finally {
+    await service.close()
+    rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
   }
 })
 
@@ -156,7 +249,7 @@ it.runIf(!!resources)('forms general foreground recognitions independently of at
         .map(flag => ({ role: 'assistant' as const, content: 'A generated claim.', [flag]: true as const }))] }]
   const writeData = (value: Record<string, unknown>) => writeFileSync(file, JSON.stringify(value))
   const readData = () => JSON.parse(readFileSync(file, 'utf8'))
-  const records = (): ObservationSource[] => JSON.parse(readData()[observationKey] ?? '[]')
+  const records = (): RawObservationSource[] => JSON.parse(readData()[observationKey] ?? '[]')
   writeData({ 'aisling.conversations.v1': JSON.stringify({ sessions }) })
 
   let grant: ObservationGrant | undefined = { version: 2, recipient: 'synthetic-fixture', id: randomUUID() }
@@ -230,8 +323,7 @@ it.runIf(!!resources)('forms general foreground recognitions independently of at
     const foregroundBaselineMs = await foregroundProbe()
     let foregroundConcurrentMs: number | undefined
     const f: ChatProvider = { id: 'observation-formation-fixture', supportsImages: true, async complete(request) {
-      const policy = request.messages[0]!.content ?? ''
-      if (policy.startsWith('Form at most one')) {
+      if (request.desktopEvidence && Array.isArray(JSON.parse(request.messages[1]!.content!).samples)) {
         const { samples, userReports, candidates } = JSON.parse(request.messages[1]!.content!)
         expect(request.desktopEvidence).toBe(true)
         expect(request.messages[1]!.images).toBeUndefined()
@@ -341,11 +433,15 @@ it.runIf(!!resources)('forms general foreground recognitions independently of at
       expect(context).toContain(new Date(reportedAt).toISOString())
       expect(context).toContain(statement)
       expect(context).not.toContain('Harbor archive')
-      expect(context).not.toContain('Teasing or absurdity is fine')
-      expect(request.messages[0]?.content).toContain('[Historical evidence rules]')
-      expect(request.messages.at(-2)?.content).toContain('[Response from historical recollection]')
-      expect(request.tools).toEqual([])
+      // Unified recall preserves Aisling's natural persona/response policy and keeps tools available alongside observation guidance.
+      expect(request.messages[0]?.content).toContain('[Persona]')
+      expect(context).toContain('Teasing or absurdity is fine')
+      expect(context).toContain('historicalDesktopObservation:true')
+      expect(request.tools?.map(tool => tool.name)).toEqual(['fixture_relay'])
       const question = request.messages.at(-1)?.content ?? ''
+      if (question.startsWith('When did')) {
+        expect(context).toContain('The build log showed a missing map-index')
+      }
       const phase = question.startsWith('When did') ? 'recall-source-and-time'
         : question.startsWith('Is the Atlas') ? 'recall-current-state' : 'recall-disagreement'
       return live ? live.complete({ ...request, maxOutputTokens: 300, enableThinking: false }, phase)
@@ -373,13 +469,13 @@ it.runIf(!!resources)('forms general foreground recognitions independently of at
     let pendingInput = input()
     if (!live) {
       clock = records()[0]!.states.at(-1)!.lastAt + observationRetentionMs + 1
-      expect(await bridge.current(restored.version)).toBe(false)
-      const remaining = await known(2)
-      expect(records()).toHaveLength(1)
-      expect(remaining.notes.find((head: { observation?: object }) => head.observation)?.observation.title).toBe('Library')
-      const ordinary = remaining.notes.find((head: { observation?: object }) => !head.observation)
-      expect((await main.recallNeighbors([ordinary.note.id], remaining.version)).relations).toHaveLength(0)
-      currentVersion = remaining.version
+      await main.organize()
+      const afterCompaction = await known(3)
+      expect((records() as Array<{ compacted?: boolean }>).some(row => row.compacted === true)).toBe(true)
+      expect(afterCompaction.notes.some((head: { observation?: { title?: string } }) => head.observation?.title === 'Library')).toBe(true)
+      const ordinary = afterCompaction.notes.find((head: { observation?: object }) => !head.observation)
+      expect((await main.recallNeighbors([ordinary.note.id], afterCompaction.version)).relations.length).toBeGreaterThanOrEqual(1)
+      currentVersion = afterCompaction.version
       pendingInput = createUserTextStimulus({ source: 'synthetic', text: 'Which scale did the harbor archive recommend?' })
     }
     const inProvider = deferred<void>()

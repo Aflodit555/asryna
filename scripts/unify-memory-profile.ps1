@@ -10,7 +10,7 @@ $held = [Collections.Generic.List[IDisposable]]::new()
 try {
     # Query failure is a blocker. Never stop an app on the user's behalf.
     $active = @(Get-CimInstance Win32_Process | Where-Object {
-        $_.Name -match '^(electron|Aisling)(\.exe)?$' -or
+        $_.Name -match '^(electron|Aisling|Asryna)(\.exe)?$' -or
         ($_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.Contains($repository) -and
         $_.CommandLine -notmatch 'unify-memory-profile|profile-unification.test')
     })

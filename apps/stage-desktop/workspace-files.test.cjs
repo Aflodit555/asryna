@@ -108,4 +108,74 @@ describe('P3-B / P3.1 read-only workspace reader security and bounds', () => {
       fs.rmSync(dir, { recursive: true, force: true })
     }
   })
+
+  it('redacts multi-line PEM private keys while preserving line alignment', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aisling-ws-pem-'))
+    try {
+      fs.writeFileSync(path.join(dir, 'fixture.ts'), [
+        'const before = "ok"',
+        'const key = `-----BEGIN RSA PRIVATE KEY-----',
+        'MIIE_SYNTHETIC_DUMMY_PAYLOAD_LINE_1',
+        'MIIE_SYNTHETIC_DUMMY_PAYLOAD_LINE_2',
+        '-----END RSA PRIVATE KEY-----`',
+        'const after = "still-line-6"',
+      ].join('\n'))
+
+      const reader = createWorkspaceReader(dir)
+      const res = reader.read('fixture.ts', 1, 20)
+      assert.equal(res.ok, true)
+      assert.ok(res.content.includes('1: const before = "ok"'))
+      assert.ok(res.content.includes('6: const after = "still-line-6"'))
+      assert.ok(!res.content.includes('MIIE_SYNTHETIC_DUMMY_PAYLOAD_LINE_1'))
+      assert.ok(!res.content.includes('MIIE_SYNTHETIC_DUMMY_PAYLOAD_LINE_2'))
+      assert.ok(!res.content.includes('BEGIN RSA PRIVATE KEY'))
+      assert.ok(res.content.includes('[redacted-secret]'))
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('blocks in-workspace symlinks/junctions that resolve to denied sensitive directories or files', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aisling-ws-inlink-'))
+    const origRealpathSync = fs.realpathSync
+    try {
+      fs.mkdirSync(path.join(dir, '.git'), { recursive: true })
+      fs.mkdirSync(path.join(dir, '.local'), { recursive: true })
+      fs.writeFileSync(path.join(dir, '.git', 'config'), '[core]\n')
+      fs.writeFileSync(path.join(dir, '.local', 'internal.json'), '{"internal":true}\n')
+      fs.writeFileSync(path.join(dir, '.env'), 'SYNTHETIC_TOKEN=dummy_secret\n')
+      const canonicalDir = origRealpathSync(dir)
+
+      let createdRealJunction = false
+      try {
+        fs.symlinkSync(path.join(dir, '.git'), path.join(dir, 'git-mirror'), 'junction')
+        fs.symlinkSync(path.join(dir, '.local'), path.join(dir, 'local-mirror'), 'junction')
+        createdRealJunction = true
+      } catch (err) {
+        if (err.code !== 'EPERM') throw err
+        // Environments that block FSCTL_SET_REPARSE_POINT still test canonical realpath denylist enforcement.
+        const virtualLinks = new Map([
+          [path.join(canonicalDir, 'git-mirror').toLowerCase(), path.join(canonicalDir, '.git')],
+          [path.join(canonicalDir, 'git-mirror', 'config').toLowerCase(), path.join(canonicalDir, '.git', 'config')],
+          [path.join(canonicalDir, 'local-mirror', 'internal.json').toLowerCase(), path.join(canonicalDir, '.local', 'internal.json')],
+          [path.join(canonicalDir, 'public-notes.txt').toLowerCase(), path.join(canonicalDir, '.env')],
+        ])
+        fs.realpathSync = Object.assign(function (target, ...rest) {
+          const mapped = virtualLinks.get(String(target).toLowerCase())
+          return mapped ? origRealpathSync(mapped, ...rest) : origRealpathSync(target, ...rest)
+        }, origRealpathSync)
+      }
+
+      const reader = createWorkspaceReader(canonicalDir)
+      assert.equal(reader.list('git-mirror').error, 'denied-sensitive')
+      assert.equal(reader.read('git-mirror/config').error, 'denied-sensitive')
+      assert.equal(reader.read('local-mirror/internal.json').error, 'denied-sensitive')
+      if (!createdRealJunction) {
+        assert.equal(reader.read('public-notes.txt').error, 'denied-sensitive')
+      }
+    } finally {
+      fs.realpathSync = origRealpathSync
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
 })

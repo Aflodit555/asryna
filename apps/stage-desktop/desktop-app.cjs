@@ -80,7 +80,7 @@ const observationPhases = new Set(['authorization', 'entry', 'source-binding', '
 const observationReasons = new Set(['enabled', 'not-authorized', 'prerequisites', 'route-changed', 'save-failed',
   'received', 'bound', 'source-unavailable', 'identity-or-idle', 'empty', 'filtered', 'usable', 'repeated', 'out-of-order',
   'window-changed', 'sampling-gap', 'generated', 'erasure-pending', 'source-changed', 'capacity', 'deduplicated',
-  'persisted', 'expired', 'revoked', 'queued', 'dispatched', 'started', 'proposed', 'committed', 'receipt-confirmed', 'closing'])
+  'persisted', 'compacted', 'expired', 'evicted', 'revoked', 'queued', 'dispatched', 'started', 'proposed', 'committed', 'receipt-confirmed', 'closing'])
 const observationCounts = new Map()
 let observationFlush
 
@@ -425,7 +425,7 @@ function enterDesktopMode() {
   desktopWindow = new BaseWindow({
     ...desktopBounds(), show: false, frame: false, transparent: true,
     backgroundColor: '#00000000', alwaysOnTop: desktopAlwaysOnTop, skipTaskbar: true,
-    resizable: false, hasShadow: false, title: `Aisling Desktop v${app.getVersion()}`,
+    resizable: false, hasShadow: false, title: `Asryna Desktop v${app.getVersion()}`,
   })
   const desktop = desktopWindow
   desktop.setContentBounds(desktopBounds())
@@ -492,7 +492,7 @@ const trayMenu = () => Menu.buildFromTemplate([
     desktopAlwaysOnTop = item.checked
     desktopWindow?.setAlwaysOnTop(item.checked)
   } },
-  { label: desktopText('Show Aisling', '显示 Aisling'), type: 'checkbox', checked: mode === 'desktop', click: item => {
+  { label: desktopText('Show Asryna', '显示 Asryna'), type: 'checkbox', checked: mode === 'desktop', click: item => {
     if (item.checked) enterDesktopMode()
     else returnToStage(true)
   } },
@@ -625,7 +625,7 @@ async function createWindow(options = {}) {
     minWidth: 720,
     minHeight: 560,
     center: true,
-    title: `Aisling v${app.getVersion()}`,
+    title: `Asryna v${app.getVersion()}`,
     icon: process.platform === 'win32' ? WINDOWS_ICON_PATH : ICON_PATH,
     backgroundColor: stageBackground(),
   })
@@ -777,7 +777,7 @@ async function startDesktop(options = {}) {
     })
   }
   if (!locked)
-    throw new Error('The Aisling Profile is already in use by another instance.')
+    throw new Error('The Asryna Profile is already in use by another instance.')
   const { readUnifiedProfile, retiredFile } = require('./desktop-profile.cjs')
   if (fs.existsSync(path.join(app.getPath('userData'), retiredFile))) throw new Error('retired-memory-profile')
   const unified = readUnifiedProfile(app.getPath('userData'))
@@ -811,6 +811,11 @@ async function startDesktop(options = {}) {
       },
       observationGrant: () => observationAuthorization(readStoredConfig()).grant,
       observationActive: () => readDesktopAwarenessPolicy().enabled,
+      observationReadable: () => {
+        const config = readStoredConfig()
+        const auth = observationAuthorization(config)
+        return /** @type {any} */ (config?.memory)?.enabled === true && auth.status.state !== 'route-changed' && !!auth.grant
+      },
       observationAdmission: () => observationAuthorization(readStoredConfig()),
       ...(desktopDiagnosticsEnabled && { observationDiagnostic: recordObservationStage }),
       readData: readDesktopData, writeData: writeDesktopData,
@@ -823,7 +828,12 @@ async function startDesktop(options = {}) {
     if (unified) {
       try { await noteFormation.recover() }
       catch (error) {
-        console.error('[note-v2] unified startup blocked', error.code ?? error.name)
+        // Report code locations without logging stored data, exception messages or absolute paths.
+        const frames = String(error.stack ?? '').split('\n').slice(1).flatMap(line => {
+          const match = /[\\/]([a-z0-9-]+\.cjs:\d+:\d+)\)?$/i.exec(line)
+          return match ? [match[1]] : []
+        })
+        console.error('[note-v2] unified startup blocked', error.code ?? error.name, frames.slice(0, 12).join(' <- '))
         throw new Error('invalid-unified-memory-profile')
       }
     }
@@ -834,7 +844,7 @@ async function startDesktop(options = {}) {
   diagnostic(diagnostics, 'app ready')
   if (!tray) {
     tray = new Tray(nativeImage.createFromPath(ICON_PATH).resize({ width: 32, height: 32 }))
-    tray.setToolTip('Aisling')
+    tray.setToolTip('Asryna')
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu()))
   }
   registerAppDiagnostics(diagnostics, event => {
@@ -1014,7 +1024,10 @@ async function startDesktop(options = {}) {
     })
     ipcMain.handle('aisling:workspace:set-root', (event, dir) => {
       if (!trusted(event)) throw new Error('Untrusted workspace request')
-      return workspaceReader.setRoot(dir)
+      if (dir !== null && dir !== undefined && dir !== '') {
+        throw new Error('workspace-selection-requires-dialog')
+      }
+      return workspaceReader.setRoot(null)
     })
     ipcMain.handle('aisling:workspace:choose-root', async event => {
       if (!trusted(event)) throw new Error('Untrusted workspace request')

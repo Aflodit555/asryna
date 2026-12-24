@@ -1,4 +1,4 @@
-# Desktop host
+# Asryna Desktop host
 
 Windows Electron hosts the built Stage and its native integrations. See [Desktop Awareness](autonomous-speaking.md) for the observation and consent rules.
 
@@ -22,7 +22,7 @@ cmake --build external/kernel_c/build --config Release
 | `pnpm start` | `pnpm dev:desktop` 的别名。 |
 | `pnpm dev` | 浏览器开发入口，地址为 `http://localhost:5174`。 |
 
-两种 Electron 启动方式都从 `apps/stage-desktop` 加载同一入口。Stage 与桌面模式窗口的标题均读取 Electron 的 `app.getVersion()`，版本来自该目录的应用清单。
+两种 Electron 启动方式都从 `apps/stage-desktop` 加载同一入口。Stage 与桌面模式窗口的标题均读取 Electron 的 `app.getVersion()`，版本来自该目录的应用清单。v0.4.2 先选定历史 Profile，再将 Electron 显示名设为 Asryna。包名、协议、授权路由和存储键保持不变。
 
 ## 权限、采集与存储
 

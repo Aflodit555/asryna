@@ -114,6 +114,7 @@ async function fixture({ visual = false, images = true, authorized = true, enabl
     prepare: vi.fn(async () => { throw new Error('Unexpected Formation') }),
     submit: vi.fn(async () => {}),
     fail: vi.fn(async () => {}),
+    recordInteractiveObservation: vi.fn(async () => ({ accepted: true })),
   }
   const capture = (change = patch): DesktopActivitySnapshot => {
     const text = change.focus?.text ?? focus.text
@@ -440,5 +441,93 @@ describe('P2 Tool-Calling Desktop & Media Perception', () => {
     await f.send('上次你帮我听的那首歌叫什么来着？')
     expect(f.requests).toHaveLength(1)
     expect(f.observe).not.toHaveBeenCalled()
+  })
+
+  it('runs async visual observation enrichment end-to-end over real loopback HTTP without blocking foreground delivery and aborts immediately when visual consent drops', async () => {
+    let releaseVisual1!: (text: string) => void
+    let visualEntered1!: () => void
+    const entered1 = new Promise<void>(r => { visualEntered1 = r })
+    let visualEntered2!: () => void
+    let reqClosed2!: () => void
+    const entered2 = new Promise<void>(r => { visualEntered2 = r })
+    const closed2 = new Promise<void>(r => { reqClosed2 = r })
+    let visualCalls = 0
+    const visualWires: Wire[] = []
+
+    const server = createServer(async (req, res) => {
+      let raw = ''
+      for await (const chunk of req) raw += chunk
+      const wire = JSON.parse(raw) as Wire
+      const sys = typeof wire.messages[0]?.content === 'string' ? wire.messages[0]!.content : ''
+      if (sys.startsWith('Describe ONLY concrete, clearly visible visual facts')) {
+        visualCalls++
+        visualWires.push(wire)
+        if (visualCalls === 1) {
+          visualEntered1()
+          const out = await new Promise<string>(r => { releaseVisual1 = r })
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+            .end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: out } }] }))
+          return
+        }
+        req.socket.on('close', () => reqClosed2())
+        res.on('close', () => reqClosed2())
+        visualEntered2()
+        return
+      }
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      if (!hasToolResult(wire)) {
+        res.end(toolCallStream('vis-1', 'inspect_desktop', { mode: 'visual' }))
+      } else {
+        res.end(textStream('看到一只惊讶的橘猫表情包。'))
+      }
+    })
+    await new Promise<void>(r => server.listen(0, '127.0.0.1', () => r()))
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('Failed to bind loopback server')
+    const endpoint = `http://127.0.0.1:${address.port}/v1`
+
+    try {
+      const f = await fixture({ visual: true, images: true, endpoint })
+      await f.settings.setMemoryEnabled(true)
+      await f.settings.setMemoryFormationEnabled(true)
+      f.settings.config.memory.observation = {
+        version: 2,
+        id: '11111111-1111-4111-8111-111111111111',
+        recipient: f.settings.chatRecipient!,
+      }
+      f.target({ focus: { app: 'AyuGram', title: '紫雯 黄 – (17347)', text: '' } })
+
+      // Turn 1: foreground reply MUST finish delivering BEFORE background visual extraction resolves (0ms foreground blocking).
+      await f.send('看看窗口里的表情包')
+      expect(f.stage.sending).toBe(false)
+      expect(f.stage.messages.at(-1)?.content).toBe('看到一只惊讶的橘猫表情包。')
+      await entered1
+      expect(visualWires[0]!.stream).toBe(false)
+      expect(JSON.stringify(visualWires[0]!.messages[1])).toContain('data:image/jpeg;base64,')
+      expect(f.formation.recordInteractiveObservation).not.toHaveBeenCalled()
+
+      releaseVisual1('聊天界面展示惊讶橘猫贴纸（😮）')
+      await vi.waitFor(() => expect(f.formation.recordInteractiveObservation).toHaveBeenCalledOnce())
+      const recorded = vi.mocked(f.formation.recordInteractiveObservation!).mock.calls[0]![0]
+      expect(recorded).toMatchObject({
+        kind: 'desktop',
+        app: 'AyuGram',
+        title: '紫雯 黄 – (17347)',
+        excerpt: '[Visual] 聊天界面展示惊讶橘猫贴纸（😮）',
+      })
+      expect((recorded as unknown as Record<string, unknown>).transientImage).toBeUndefined()
+
+      // Turn 2: revoking visualEnabled mid-flight aborts the background HTTP request immediately and never persists it.
+      f.target({ focus: { app: 'AyuGram', title: '表情包收藏夹', text: '' } })
+      await f.send('再看一眼这个收藏夹')
+      await entered2
+      f.settings.config.desktopAwareness.visualEnabled = false
+      await closed2
+      await new Promise(r => setTimeout(r, 40))
+      expect(f.formation.recordInteractiveObservation).toHaveBeenCalledOnce()
+    } finally {
+      server.closeAllConnections()
+      await new Promise<void>(r => server.close(() => r()))
+    }
   })
 })

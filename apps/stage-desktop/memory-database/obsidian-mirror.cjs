@@ -29,11 +29,14 @@ function noteTitle(content) {
     .replace(/[<>:"/\\|?*\[\]#^\x00-\x1f]/g, ' ').replace(/\s+/g, ' ').trim()).slice(0, 16).join('').replace(/[ .。；;，,！!？?]+$/, '') || 'Note'
 }
 
-function createObsidianMirror(vault = defaultVault) {
+function isObservationNote(note) {
+  return note?.subject === 'desktop-display'
+    || (note?.sources ?? []).some(ref => typeof ref?.sessionId === 'string' && ref.sessionId.startsWith('desktop-observation-'))
+}
+
+function createObsidianMirror(vault = defaultVault, { includeObservations = true } = {}) {
   async function sync({ notes, relations }) {
-    // Observation authorization covers Chat only. Never mirror contents or relation metadata.
-    notes = notes.filter(note => note.subject !== 'desktop-display'
-      && ![...(note.sources ?? []), ...(note.contextEvidence ?? [])].some(ref => ref.sessionId.startsWith('desktop-observation-')))
+    if (!includeObservations) notes = notes.filter(note => !isObservationNote(note))
     const visible = new Set(notes.map(note => note.id))
     relations = relations.filter(relation => visible.has(relation.source) && visible.has(relation.target))
     const root = path.join(await validateVault(vault), 'Aisling Memory')
@@ -76,7 +79,8 @@ function createObsidianMirror(vault = defaultVault) {
     }
     for (const note of notes) {
       const { id, content, ...metadata } = note
-      const properties = [currentMarker, `note_id: ${json(id)}`, ...['createdAt', 'updatedAt', 'version', 'status', 'kind', 'basis']
+      const source = isObservationNote(note) ? 'desktop-observation' : 'conversation'
+      const properties = [currentMarker, `note_id: ${json(id)}`, `source: ${json(source)}`, ...['createdAt', 'updatedAt', 'version', 'status', 'kind', 'basis']
         .filter(key => metadata[key] !== undefined).map(key => `${key}: ${json(metadata[key])}`)]
       const links = new Map()
       for (const relation of outgoing.get(id) || []) {
@@ -114,8 +118,8 @@ function createObsidianMirror(vault = defaultVault) {
 }
 
 // The queue is shared with database requests: polling must never enter a write transaction.
-function startObsidianMirror(read, enqueue, vault, report = error => { if (error) console.error('[obsidian-mirror]', error.message) }, interval = 5000) {
-  const mirror = createObsidianMirror(vault)
+function startObsidianMirror(read, enqueue, vault, report = error => { if (error) console.error('[obsidian-mirror]', error.message) }, interval = 5000, options = {}) {
+  const mirror = createObsidianMirror(vault, options)
   let stopped = false
   let timer
   let active
@@ -130,4 +134,4 @@ function startObsidianMirror(read, enqueue, vault, report = error => { if (error
   return async () => { stopped = true; clearTimeout(timer); await active }
 }
 
-module.exports = { createObsidianMirror, startObsidianMirror, validateVault, defaultVault, noteTitle }
+module.exports = { createObsidianMirror, startObsidianMirror, validateVault, defaultVault, noteTitle, isObservationNote }

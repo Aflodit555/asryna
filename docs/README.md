@@ -1,6 +1,6 @@
-# 项目文档
+# Asryna 项目文档
 
-当前项目版本为 **v0.4.0**。功能变更和验证范围见 [CHANGELOG](../CHANGELOG.md#v040)，安装与启动见 [README](../README.md)。
+Project Aisling 自 **v0.4.2** 起正式更名为 Asryna。本版正在准备发布。功能变更和验证范围见 [CHANGELOG](../CHANGELOG.md#v042-unreleased)，安装与启动见 [README](../README.md)。
 
 ## 使用指南
 
@@ -16,6 +16,8 @@
 - [模型思考策略](consciousness-thinking.md) · 指定模型和请求路径的兼容策略。
 
 ## 历史工程记录
+
+研究报告、experiments 下的实验与历次发行记录保留当时的名称、命令和结论。请使用上方指南启动当前版本。
 
 - [桌面自主观察](desktop-situation.md)、[本地诊断](desktop-diagnostics.md)与[短期情境认识预览](p2-minimal-loop.md)记录早期桌面实现。现行权限、界面和行为以 [Desktop Awareness](autonomous-speaking.md) 为准。
 - [Memory 产品化审计](memory-productization-audit.md)、[Note v2 基线](memory-note-only-engineering-baseline.md)与[历史 Memory 验证](research/memory-validation.md)记录当时的流程、故障和真实模型样本。

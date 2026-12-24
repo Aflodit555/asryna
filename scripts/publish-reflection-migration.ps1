@@ -12,7 +12,7 @@ $runtime=Join-Path $plan.resources 'runtime/node.exe'
 $manifest=& $runtime -e 'const fs=require("node:fs"),c=require("node:crypto"),plan=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));if(fs.realpathSync(plan.profile)!==plan.profile||fs.lstatSync(plan.profile).isSymbolicLink())throw Error("Noncanonical formal Profile");process.stdout.write(c.createHash("sha256").update(JSON.stringify(plan)).digest("hex"))' $resolvedPlan
 if($LASTEXITCODE -or $manifest -notmatch '^[a-f0-9]{64}$'){throw 'Cannot freeze publish manifest'}
 function Assert-Offline {
- $active=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^(electron|Aisling)(\.exe)?$' -or ($_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.Contains($repoRoot))})
+ $active=@(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^(electron|Aisling|Asryna)(\.exe)?$' -or ($_.Name -eq 'node.exe' -and $_.CommandLine -and $_.CommandLine.Contains($repoRoot))})
  if($active.Count){throw 'Application/Worker active; close normally before maintenance'}
 }
 Assert-Offline

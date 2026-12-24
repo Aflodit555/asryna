@@ -1,4 +1,8 @@
-# Obsidian Memory Mirror 工程验证
+# Asryna 与 Obsidian
+
+在 Settings → Memory → Obsidian mirror 选择已有本地 Vault 并开启镜像。Asryna 继续使用原有的 `Aisling Memory` 子目录，保留已有链接和自引用过滤规则。无需改名或移动笔记。只允许一个 Profile 写入该目录。镜像单向导出，不从 Markdown 回写数据库。请单独管理云端和 Git 备份。
+
+## 历史记录 · Obsidian Memory Mirror 工程验证
 
 > 公开脱敏候选：真实认识、记录标识、机器路径及私有校验值仅在私人归档保留。占位标识只用于本文说明，不可运行或跨页关联；本页仍记录原阶段的测试与限制，不代表本次重新验收。
 

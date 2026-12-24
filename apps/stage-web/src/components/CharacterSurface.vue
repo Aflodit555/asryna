@@ -44,7 +44,7 @@ const rig = shallowRef<Live2DRig>()
 const pointer = shallowRef<{ x: number; y: number }>()
 const mouthController = createMouthController()
 
-// Head turn while Aisling is busy, eased and added on top of whatever moves below.
+// Head turn while Asryna is busy, eased and added on top of whatever moves below.
 let manualAngle = 0
 const manualSource: ParameterSource = {
   id: 'manual-pose',

@@ -1,6 +1,6 @@
 # Memory Organization P6 — Semantic Evolution
 
-实施日期：2026-11-12。项目：`D:\Project\demo\project_Aisling`。
+实施日期：2026-11-12。项目：`<repo>/project_Aisling`。
 
 本轮在未提交的自主 Organization 基础上增加语义判断、受控后台模型任务及演化 Recall，继续使用 Note v2、原 Provider、Main 队列和 LadybugDB Worker。没有新增模型依赖、Embedding、Agent Runtime、上层认知节点或物理数据库迁移。
 

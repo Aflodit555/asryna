@@ -32,8 +32,13 @@ test('semantic paraphrases retain original clause anchors, and never authorize d
   for (const action of ['UPDATE', 'SUPERSEDE', 'RETRACT']) assert.equal(authorizeSemantic({ ...proposal, action, target: base }, environment), false)
   assert.equal(authorizeSemantic(proposal, { ...environment, complete: false }), false)
   assert.equal(JSON.parse(formationInput(context).messages[1].content).candidates[0].sources[0], 'E2')
+  const { parseSemanticJudgment } = require('./note-semantic-contract.mjs')
   const forged = wire(); forged.semantic.targetSources[0] = { label: 'E1', quote: context.evidence[0].message.content }
-  assert.throws(() => parse(forged), /target-source/)
+  assert.throws(() => parseSemanticJudgment(forged.semantic, context), /target-source/)
+  const degradedForged = parse(forged)
+  assert.equal(degradedForged.semantic, undefined)
+  assert.equal(degradedForged.semanticError, 'semantic-target-source')
+  assert.equal(authorizeOrganization(degradedForged, environment), false)
   const uncertain = wire('uncertain')
   assert.equal(authorizeOrganization(parse(uncertain), environment), false)
 })
@@ -43,8 +48,13 @@ test('semantic support preserves plans, negation, numbers and repeated-event ide
   const value = wire(); value.draft.sources[0].quote = value.semantic.sources[0].quote = planned.evidence[0].message.content
   const result = parse(value, planned)
   assert.equal(authorizeSemantic(result, { ...environment, lookup: ref => planned.evidence.find(entry => refKey(entry.ref) === refKey(ref))?.message }), false)
+  const { parseSemanticJudgment } = require('./note-semantic-contract.mjs')
   const clipped = wire(); clipped.draft.sources[0].quote = planned.evidence[0].message.content; clipped.semantic.sources[0].quote = '开始练琴'
-  assert.throws(() => parse(clipped, planned), /fragment/)
+  assert.throws(() => parseSemanticJudgment(clipped.semantic, planned), /fragment/)
+  const degradedClipped = parse(clipped, planned)
+  assert.equal(degradedClipped.semantic, undefined)
+  assert.equal(degradedClipped.semanticError, 'semantic-fragment')
+  assert.equal(authorizeSemantic(degradedClipped, { ...environment, lookup: ref => planned.evidence.find(entry => refKey(entry.ref) === refKey(ref))?.message }), false)
   const numeric = parse(wire()); numeric.draft.meaning.content = '用户每天练琴35小时。'
   assert.equal(authorizeSemantic(numeric, environment), false)
   const repeat = parse(wire('same')); repeat.action = 'NOOP'; repeat.target = { ...base }

@@ -12,7 +12,7 @@ The page also contains **TypeSafe / Jev API Key** and, under **Advanced settings
 
 | Request | Evidence and limits |
 | --- | --- |
-| App window | Windows UI Automation text and, when available to an image-capable chat route, a JPEG of the verified target window. The app can use the last verified external window when focus moves to Aisling. It excludes its own windows and shell surfaces such as the taskbar. |
+| App window | Windows UI Automation text and, when available to an image-capable chat route, a JPEG of the verified target window. The app can use the last verified external window when focus moves to Asryna. It excludes its own windows and shell surfaces such as the taskbar. |
 | Webpage | Visible page content exposed through Windows UI Automation. If accessible page text is unavailable, the app can use a verified window image. |
 | Current music | Windows' current playing-session metadata. An absent, ambiguous or incomplete session can prevent identification. Contextual follow-ups can request a fresh reading. |
 

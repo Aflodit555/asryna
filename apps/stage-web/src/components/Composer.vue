@@ -31,7 +31,7 @@ function submit(): void {
     <textarea
       v-model="draft"
       rows="1"
-      :placeholder="t('Say something to Aisling…')"
+      :placeholder="t('Say something to Asryna…')"
       @keydown.enter.exact.prevent="submit"
     />
     <button type="submit" class="icon-btn send" :aria-label="t('Send')" :disabled="!canSubmit">

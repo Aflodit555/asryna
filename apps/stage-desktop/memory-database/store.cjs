@@ -267,16 +267,9 @@ function createNoteV2Store(resolveWorker, report, authority) {
         if (!input.sources.evidence.every(lookup))
           throw new ProtocolError('invalid-evidence', 'Relation source changed')
         if (input.sources.evidence.some(isObservationRef) || from.note.subject === observationSubject || to.note.subject === observationSubject) {
-          const anchor = input.scope
-          const refs = input.sources.evidence
-          const contains = (grounds, candidate) => grounds.evidence.some(ref => sourceKey(ref) === sourceKey(candidate))
-          if (input.action !== 'LINK' || input.type !== 'ASSOCIATED_WITH' || !anchor || refs.length !== 2
-            || refs[0].sessionId === refs[1].sessionId
-            || !(contains(from.grounds, refs[0]) && contains(to.grounds, refs[1])
-              || contains(from.grounds, refs[1]) && contains(to.grounds, refs[0]))
-            || !refs.every(ref => lookup(ref).content.includes(anchor))
-            || ![...from.grounds.evidence, ...to.grounds.evidence, ...refs].filter(isObservationRef)
-              .every(ref => authority.canUseObservation?.(lookup(ref)?.observation)))
+          const allObsRefs = [...from.grounds.evidence, ...to.grounds.evidence, ...input.sources.evidence].filter(isObservationRef)
+          if (input.basis !== 'inferred' || typeof input.uncertainty !== 'string' || !input.uncertainty.trim()
+            || !allObsRefs.every(ref => authority.canUseObservation?.(lookup(ref)?.observation)))
             throw new ProtocolError('invalid-evidence', 'Observation relation is not supported by the bound samples')
         }
         return request('applyRelationOperation', [input])
@@ -306,11 +299,17 @@ function createNoteV2Store(resolveWorker, report, authority) {
           throw new ProtocolError('invalid-evidence', 'Original message is missing, ineligible or changed')
         if (meaning && !hasRequiredReports(meaning, sources))
           throw new ProtocolError('insufficient-evidence', 'Note requires distinct user reports')
-        if (meaning?.subject === observationSubject || target?.subject === observationSubject
-          || [...input.sources.evidence, ...(context ?? [])].some(isObservationRef)) {
-          if (input.action !== 'ADD' || meaning?.subject !== observationSubject
-            || ![...input.sources.evidence, ...(context ?? [])].filter(isObservationRef)
-              .every(ref => authority.canUseObservation?.(lookup(ref)?.observation)))
+        const touchesObsSubject = meaning?.subject === observationSubject || target?.subject === observationSubject
+        const touchesObsRef = [...input.sources.evidence, ...(context ?? [])].some(isObservationRef)
+        if (touchesObsSubject || touchesObsRef) {
+          const allowedObsAction = ['ADD', 'NOOP', 'UPDATE', 'RETRACT'].includes(input.action)
+          const preservedSubject = (meaning ? meaning.subject === observationSubject : true)
+            && (target ? target.subject === observationSubject : true)
+          const obsAuthorized = [...input.sources.evidence, ...(context ?? [])].filter(isObservationRef)
+            .every(ref => authority.canUseObservation?.(lookup(ref)?.observation))
+          // Observation sources may create, corroborate (NOOP), revise (UPDATE), or retract desktop-display Notes,
+          // but must never mutate or attach HAS_CONTEXT erasure dependencies onto user conversation Notes.
+          if (!touchesObsSubject || !allowedObsAction || !preservedSubject || !obsAuthorized)
             throw new ProtocolError('invalid-evidence', 'Observation source is not authorized for this operation')
         }
         return request('applyNoteOperation', [input])

@@ -101,7 +101,10 @@ const noteV2Validators = {
 
 const runtimeValidators = {
   ...noteV2Validators,
-  configureMirror: [value => record(value, ['enabled', 'vault']) && typeof value.enabled === 'boolean' && typeof value.vault === 'string' && value.vault.length <= 4096],
+  configureMirror: [value => !!value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).every(key => ['enabled', 'vault', 'includeObservations'].includes(key))
+    && typeof value.enabled === 'boolean' && typeof value.vault === 'string' && value.vault.length <= 4096
+    && (value.includeObservations === undefined || typeof value.includeObservations === 'boolean')],
   mirrorStatus: [],
   applyNoteOperation: [validRuntimeOperation],
   applyRelationOperation: [validRelationOperation],

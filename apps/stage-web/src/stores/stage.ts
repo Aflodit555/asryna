@@ -25,6 +25,7 @@ import { userTextEnableThinking, formationEnableThinking, autonomousEnableThinki
 import { recallForModel, retrieveRecall, type RecallSource } from '../runtime/memory-recall'
 import { createNoteFormation } from '../runtime/note-formation'
 import { prepareNoteV2Recall } from '../runtime/note-v2-recall'
+import { prepareAutonomousNoteContext } from '../runtime/autonomous-memory'
 import { useEmotionStore } from './emotion'
 import { useSettingsStore } from './settings'
 import { useSpeechStore } from './speech'
@@ -119,10 +120,22 @@ export const useStageStore = defineStore('stage', () => {
   }
   const desktop = window.aislingDesktop
   const noteV2Recall = desktop?.noteRecall
-  const canUseObservationMemory = () => autonomous.enabled && settings.observationAuthorized && !!settings.activeChatProvider
+  let desktopChatLease = new AbortController()
+  let desktopMemoryLease = new AbortController()
+  let desktopVisualLease = new AbortController()
+  // Separate reading already-formed authorized observation memories from live 1Hz desktop capture:
+  // turning off Desktop Awareness stops new capture without hiding previously formed long-term memories.
+  const canSendDesktopChat = () => autonomous.enabled && settings.desktopChatAuthorized && !!settings.activeChatProvider
+  const canReadObservationMemory = () => settings.observationAuthorized && !!settings.activeChatProvider
+  const canCaptureObservationMemory = () => autonomous.enabled && settings.observationAuthorized && !!settings.activeChatProvider
+  const canCaptureVisualObservation = () => canCaptureObservationMemory() && canSendDesktopChat()
+    && settings.config.desktopAwareness.visualEnabled === true && !desktopVisualLease.signal.aborted
   const noteFormation = desktop?.noteFormation && createNoteFormation(desktop.noteFormation, freshSessions,
-    () => formationEnableThinking(settings.config.consciousness), userBusy, canUseObservationMemory)
-  watch(userBusy, busy => { if (busy) noteFormation?.cancelObservation() }, { flush: 'sync' })
+    () => formationEnableThinking(settings.config.consciousness), userBusy, canCaptureObservationMemory, canCaptureVisualObservation)
+  watch(userBusy, busy => {
+    if (busy) noteFormation?.cancelObservation()
+    else noteFormation?.wake()
+  }, { flush: 'sync' })
   if (noteFormation) {
     watch(() => settings.loaded && settings.config.memory.enabled && settings.config.memory.formationEnabled === true
       ? settings.activeChatProvider : undefined,
@@ -144,16 +157,29 @@ export const useStageStore = defineStore('stage', () => {
   const situationStatus = situation.status
   onScopeDispose(() => situation.dispose())
 
-  let desktopChatLease = new AbortController()
-  let desktopMemoryLease = new AbortController()
-  let desktopVisualLease = new AbortController()
-  watch([canUseObservationMemory, () => settings.config.memory.observation, noteRecallDesired], () => {
+  watch([canReadObservationMemory, () => settings.config.memory.observation, noteRecallDesired], () => {
     desktopMemoryLease.abort()
     desktopMemoryLease = new AbortController()
     noteFormation?.cancelObservation()
+    noteFormation?.cancelVisual()
   }, { flush: 'sync' })
-  onScopeDispose(() => desktopMemoryLease.abort())
-  const canSendDesktopChat = () => autonomous.enabled && settings.desktopChatAuthorized && !!settings.activeChatProvider
+  watch(canCaptureObservationMemory, active => {
+    if (!active) {
+      noteFormation?.cancelObservation()
+      noteFormation?.cancelVisual()
+    }
+  }, { flush: 'sync' })
+  watch([() => settings.config.desktopAwareness.visualEnabled, canSendDesktopChat], ([visualOk, chatOk]) => {
+    if (!visualOk || !chatOk) {
+      desktopVisualLease.abort()
+      desktopVisualLease = new AbortController()
+      noteFormation?.cancelVisual()
+    }
+  }, { flush: 'sync' })
+  onScopeDispose(() => {
+    desktopMemoryLease.abort()
+    desktopVisualLease.abort()
+  })
   const desktopPerceptionTools = createDesktopPerceptionTools({
     isEnabled: () => autonomous.enabled,
     canSendDesktopChat,
@@ -196,7 +222,7 @@ export const useStageStore = defineStore('stage', () => {
     getUserTextEnableThinking: () => userTextEnableThinking(settings.config.consciousness),
     getTools: activeRuntimeTools,
     getDesktopChatSignal: () => canSendDesktopChat() ? desktopChatLease.signal : undefined,
-    getDesktopMemorySignal: () => canUseObservationMemory() ? desktopMemoryLease.signal : undefined,
+    getDesktopMemorySignal: () => canReadObservationMemory() ? desktopMemoryLease.signal : undefined,
     requiresFreshTool: (stimulus, history) => detectRequiredFreshTool(stimulus, history, activeRuntimeTools().map(tool => tool.name)),
     history: activeSession.messages,
     getRecallEvidence: stimulus => {
@@ -216,7 +242,7 @@ export const useStageStore = defineStore('stage', () => {
       const sessionId = activeSessionId.value
       return prepareNoteV2Recall(noteV2Recall, toRaw(sessionsList.value), sessionId, stimulus.text,
         () => noteRecallDesired.value && noteEpoch === epoch && activeSessionId.value === sessionId,
-        markNoteUsed, canUseObservationMemory)
+        markNoteUsed, canReadObservationMemory)
     }),
     getSituationContext: (stimulus, turnId, history) => canSendDesktopChat()
       ? situation.selectContext(stimulus, diagnostic
@@ -289,8 +315,26 @@ export const useStageStore = defineStore('stage', () => {
     getCooldownMs: () => settings.config.desktopAwareness.cooldownSeconds * 1000,
     selectSituation: stimulus => situation.selectContext(stimulus),
     prepareActivity: (stimulus, visual) => canSendDesktopChat() ? situation.prepareUpdate(stimulus, visual) : undefined,
-    decide: (stimulus, opportunity) => runtime.ingest(stimulus, { ...opportunity,
-      enableThinking: autonomousEnableThinking(settings.config.consciousness) }),
+    decide: async (stimulus, opportunity) => {
+      const memory = noteV2Recall && noteRecallDesired.value && !conversationStore.getPersistenceError()
+        ? await prepareAutonomousNoteContext(
+            noteV2Recall,
+            toRaw(sessionsList.value),
+            stimulus,
+            opportunity.situation?.content,
+            () => noteRecallDesired.value && !opportunity.signal.aborted,
+            canReadObservationMemory,
+            opportunity.signal,
+          ).catch(() => undefined)
+        : undefined
+      if (opportunity.signal.aborted) {
+        const nowMs = Date.now()
+        return { id: crypto.randomUUID(), stimulus, status: 'completed', policyOutcome: 'cancelled', startedAt: nowMs, finishedAt: nowMs, durationMs: 0 }
+      }
+      return runtime.ingest(stimulus, { ...opportunity,
+        ...(memory ? { memory } : {}),
+        enableThinking: autonomousEnableThinking(settings.config.consciousness) })
+    },
     deliver: (turn, requestId) => {
       const stimulus = turn.stimulus
       deliverTurn({ ...turn, activityDerived: true }, activeSessionId.value, undefined, requestId)
@@ -470,7 +514,9 @@ export const useStageStore = defineStore('stage', () => {
     if (partialIndex >= 0) messages.value[partialIndex] = { role: 'assistant', content: output.text }
     else messages.value.push({ role: 'assistant', content: output.text })
     const createdAt = Date.now()
-    const noteDerived = !autonomousReply && (usedNoteEvidence || sessionMessages.value.some(message => message.noteDerived))
+    const noteDerived = autonomousReply
+      ? turn.memoryContextUsed === true
+      : (usedNoteEvidence || sessionMessages.value.some(message => message.noteDerived))
     const delivered: ConversationMessage = { role: 'assistant', content: output.text, createdAt,
       ...(autonomousReply ? { autonomousContext: createAutonomousContext(stimulus.candidate, createdAt) } : {}),
       ...(noteDerived ? { noteDerived: true as const } : {}),
@@ -493,7 +539,7 @@ export const useStageStore = defineStore('stage', () => {
         ...(noteDerived || delivered.activityDerived || delivered.toolDerived ? [] : [sessionMessages.value.length - 1])]
       if (indices.length) noteFormation?.delivered(sessionId, indices)
     }
-    if (turn.toolObservations?.length && canUseObservationMemory() && !conversationStore.getPersistenceError()) {
+    if (turn.toolObservations?.length && canCaptureObservationMemory() && !conversationStore.getPersistenceError()) {
       for (const observation of turn.toolObservations) {
         noteFormation?.recordInteractiveObservation(observation)
       }
@@ -505,6 +551,7 @@ export const useStageStore = defineStore('stage', () => {
     if (!environmentPending.value) return
     desktopChatLease.abort('environment-cancelled')
     desktopChatLease = new AbortController()
+    noteFormation?.cancelVisual()
     environmentPending.value = false
   }
 

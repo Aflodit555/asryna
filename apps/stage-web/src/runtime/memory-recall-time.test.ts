@@ -14,7 +14,10 @@ type Evidence = { label: string; conversation: string; position: number; content
   time: string | { kind: string; at: string }; sessionTime?: { createdAt?: string; updatedAt?: string } }
 
 function recall(sessions: ConversationSession[], query: string) {
-  const result = retrieveRecall(sessions, 'active', query)
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+  let result
+  try { result = retrieveRecall(sessions, 'active', query) }
+  finally { clock.mockRestore() }
   expect(result.evidence).toBeDefined()
   const projected = recallForModel(result.evidence!)
   for (const evidence of [result.evidence!, projected.evidence]) {

@@ -198,3 +198,49 @@ test('new-note priority survives restart and runs before the historical cursor',
     assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).embeddingPriority.length,0)
   }finally{await store.close()}
 })
+
+test('foreground recallCandidates stays available past 60 calls, reuses cached vectors, and backs off cleanly on HTTP 429',native,async()=>{
+  let queryCalls=0, force429=false
+  const f=fixture(async(_config,texts,type)=>{
+    if(type==='query'){
+      queryCalls++
+      if(force429) throw Object.assign(new Error('embedding-http-429'),{retryable:true})
+    }
+    return texts.map(()=>vector())
+  })
+  await f.seed()
+  const runtime=f.runtime()
+  try{
+    await runtime.syncEmbeddings()
+    const snapshot=await runtime.recallSnapshot()
+    // 1. Cached identical query reuses vector without extra API calls.
+    const a=await runtime.recallCandidates('记忆自治与角色表现',snapshot.version)
+    const b=await runtime.recallCandidates('记忆自治与角色表现',snapshot.version)
+    assert.equal(a.vectorStatus,'incremental')
+    assert.equal(b.vectorStatus,'incremental')
+    assert.equal(queryCalls,1)
+    // 2. Exceeding old 60/hour shared cap with distinct foreground queries over 2 minutes still works (no 60/h hard lockout).
+    for(let i=0;i<35;i++){
+      const r=await runtime.recallCandidates(`前景独立查询一_${i}`,snapshot.version)
+      assert.equal(r.vectorStatus,'incremental')
+    }
+    f.advance()
+    for(let i=0;i<35;i++){
+      const r=await runtime.recallCandidates(`前景独立查询二_${i}`,snapshot.version)
+      assert.equal(r.vectorStatus,'incremental')
+    }
+    assert.equal(queryCalls,71)
+    // 3. HTTP 429 triggers backoff cleanly (degrading to lexical without throwing) and recovers after backoff window.
+    force429=true
+    const limited=await runtime.recallCandidates('触发限流查询一',snapshot.version)
+    assert.equal(limited.vectorStatus,'unavailable')
+    const duringBackoff=await runtime.recallCandidates('触发限流查询二',snapshot.version)
+    assert.equal(duringBackoff.vectorStatus,'unavailable')
+    assert.equal(queryCalls,72,'backoff must prevent hammering provider immediately after 429')
+    force429=false
+    f.advance()
+    const recovered=await runtime.recallCandidates('限流恢复查询',snapshot.version)
+    assert.equal(recovered.vectorStatus,'incremental')
+    assert.equal(queryCalls,73)
+  }finally{await runtime.close()}
+})

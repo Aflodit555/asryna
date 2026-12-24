@@ -1,6 +1,6 @@
 # Project Aisling · P2 观察认识形成
 
-工作区 `D:/Project/demo/project_Aisling`，分支 `main`，基线 v0.4.0 / `3d43f98cea8076184f13850b7183042a2c69a11c`。P2 在未提交的 P1 上原位替换观察链路。P0、P1 报告均保留。 [P0 审计](perception-memory-p0-audit.md) · [P1 工程报告](perception-memory-p1-implementation.md)
+工作区 `<repo>/project_Aisling`，分支 `main`，基线 v0.4.0 / `3d43f98cea8076184f13850b7183042a2c69a11c`。P2 在未提交的 P1 上原位替换观察链路。P0、P1 报告均保留。 [P0 审计](perception-memory-p0-audit.md) · [P1 工程报告](perception-memory-p1-implementation.md)
 
 ## 1. 已接通的生产链路
 

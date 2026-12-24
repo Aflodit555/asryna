@@ -67,11 +67,11 @@ function validateOperation(value, noteV2, runtime = false) {
     if (!meaning(value.meaning, noteV2)) return false
     if (!noteV2) return true
     const positions = new Set(sources.evidence.map(ref => JSON.stringify([ref.sessionId, ref.messageIndex])))
-    // Several cited lines from one bound display record are still one source.
-    if (value.meaning.subject === 'desktop-display' && value.meaning.basis === 'inferred' && value.meaning.kind !== 'pattern')
-      return sources.evidence.length >= 1 && sources.evidence.length <= 5 && positions.size === sources.evidence.length
-        && /^desktop-observation-[0-9a-f-]{36}$/u.test(sources.evidence[0].sessionId)
-        && sources.evidence.every(ref => ref.sessionId === sources.evidence[0].sessionId && ref.digest === sources.evidence[0].digest)
+    // Several cited lines from one or more bound observation records are valid for desktop-display Notes.
+    if (value.meaning.subject === 'desktop-display' && value.meaning.kind !== 'pattern') {
+      const obsRefs = sources.evidence.filter(ref => /^desktop-observation-[0-9a-f-]{36}$/u.test(ref.sessionId))
+      return obsRefs.length >= 1 && sources.evidence.length <= 5 && positions.size === sources.evidence.length
+    }
     return positions.size >= (needsMultipleSources(value.meaning) ? 2 : 1)
   }
   if (value.action === 'ADD') return record(value, [...common, 'meaning']) && validMeaning()
@@ -293,7 +293,10 @@ function noteOperations(query, graph, assertWritable, schema) {
       const [from, to] = await Promise.all([getNote(command.from), getNote(command.to)])
       requireState(from && to && from.status === 'active' && to.status === 'active', 'invalid-endpoint', 'Active Note endpoints required')
       requireState(from.version === command.fromVersion && to.version === command.toVersion, 'stale-version', 'Relation endpoint changed')
-      requireState(command.type === 'ASSOCIATED_WITH' || from.subject === to.subject, 'subject-changed', 'Relation requires the same confirmed subject')
+      const sameExperienceDomain = (a, b) => a === b
+        || a === 'profile-user' && b === 'desktop-display'
+        || a === 'desktop-display' && b === 'profile-user'
+      requireState(command.type === 'ASSOCIATED_WITH' || sameExperienceDomain(from.subject, to.subject), 'subject-changed', 'Relation requires the same confirmed subject')
       const grounds = await Promise.all([getRevision(from.id, from.version), getRevision(to.id, to.version)])
       const allowed = new Set(grounds.flatMap(revision => sourceKeys(revision.grounds)))
       requireState(sourceKeys(command.sources).every(key => allowed.has(key))

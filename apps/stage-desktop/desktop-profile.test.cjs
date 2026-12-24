@@ -177,6 +177,26 @@ test('native graph and P1 history survive; archived Reflection participates in s
     await smoke('concurrent')
   } finally { await server.close(); delete env.AISLING_STAGE_URL; delete env.AISLING_DEV }
   await smoke('read')
+  // Reopen a pre-rename store with its own saved Vault and route-bound grants.
+  const recipient = JSON.stringify(['openai-compatible', 'https://example.invalid/v1', 'fixture'])
+  const vault = path.join(path.dirname(args.legacy), 'isolated-vault')
+  const savedConfig = {
+    consciousness: { providerType: 'openai-compatible', baseUrl: 'https://example.invalid/v1', model: 'fixture' },
+    desktopAwareness: { enabled: false, consent: { agreed: true, version: 1, acceptedAt: 1000, recipient } },
+    memory: { ...config.memory, formationEnabled: true, obsidianMirror: { enabled: true, vault },
+      observation: { version: 2, recipient, id: randomUUID() } },
+  }
+  const data = JSON.parse(fs.readFileSync(path.join(args.target, 'aisling-store.json')))
+  data['aisling.config.v1'] = JSON.stringify(savedConfig)
+  write(args.target, 'aisling-store.json', data)
+  await smoke('brand')
+  const reopened = JSON.parse(fs.readFileSync(path.join(args.target, 'aisling-store.json')))
+  const restored = JSON.parse(reopened['aisling.config.v1'])
+  assert.deepEqual(restored.memory.observation, savedConfig.memory.observation)
+  assert.deepEqual(restored.memory.obsidianMirror, savedConfig.memory.obsidianMirror)
+  assert.deepEqual(restored.desktopAwareness.consent, savedConfig.desktopAwareness.consent)
+  assert.equal(restored.desktopAwareness.enabled, false)
+  assert.equal(reopened['aisling.conversations.v1'], data['aisling.conversations.v1'])
   const archive = require('./memory-archive.cjs').unifiedArchive(args.target, resources)
   await archive.erase([{ operationId: randomUUID(), evidence: [], sessionIds: [session.id] }])
   assert.equal(JSON.parse(fs.readFileSync(path.join(args.target, archiveName, 'aisling-reflections.v1.json'))).reflections.length, 0)

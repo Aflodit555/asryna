@@ -18,5 +18,5 @@ async function mount() {
 void mount().catch(error => {
   console.error('Stage startup failed', error)
   const root = document.querySelector('#app')
-  if (root) root.textContent = 'Aisling could not start. Please restart the app.'
+  if (root) root.textContent = 'Asryna could not start. Please restart the app.'
 })

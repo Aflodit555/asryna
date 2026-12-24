@@ -28,15 +28,21 @@ const { app } = require('electron')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 const os = require('node:os')
-const { writeFileSync } = require('node:fs')
+const { mkdtempSync, writeFileSync } = require('node:fs')
 const { startDesktop } = require('./desktop-app.cjs')
 
-app.setPath('userData', path.join(os.tmpdir(), `aisling-desktop-smoke-${process.pid}`))
+// Match the production smoke's software compositor for hidden capturePage().
+app.disableHardwareAcceleration()
+const profile = mkdtempSync(path.join(os.tmpdir(), 'asryna-desktop-smoke-'))
+app.setPath('userData', profile)
+app.setPath('sessionData', profile)
 const timeout = setTimeout(() => { console.error('Desktop smoke timed out'); app.exit(1) }, 45000)
 
 ;(async () => {
   const win = await startDesktop({ show: false, diagnostics: false })
   const contents = win.contentView.children[0].webContents
+  // Vue's out-in page transitions need animation frames even in a hidden smoke window.
+  contents.setBackgroundThrottling(false)
   const preferences = contents.getLastWebPreferences()
   assert.equal(preferences.contextIsolation, true)
   assert.equal(preferences.nodeIntegration, false)
@@ -146,18 +152,26 @@ const timeout = setTimeout(() => { console.error('Desktop smoke timed out'); app
   assert.equal(result.temperature, '1.1')
   assert.equal(result.cooldownSetting, '15')
   assert.equal(result.persistedOn, true)
-  // The autonomous reply is also read by the emotion judge (same endpoint, its own request).
-  for (let attempt = 0; attempt < 50 && !emotionRequest; attempt++)
-    await new Promise(resolve => setTimeout(resolve, 100))
+  // Desktop-derived replies stay out of the emotion judge. Exercise ordinary speech separately.
+  assert.equal(emotionRequest, undefined)
+  await contents.executeJavaScript(`(async () => {
+    const { useEmotionStore } = await import('/src/stores/emotion.ts')
+    await useEmotionStore().judge([{ role: 'assistant', content: 'Hello from Asryna.' }])
+  })()`)
+  assert.ok(emotionRequest)
   assert.deepEqual(Object.keys(emotionRequest.questions), ['emotion', 'intensity'])
   assert.equal(emotionRequest.state.conversation.at(-1).speaker, 'aisling')
 
+  const screenshot = path.join(app.getPath('userData'), 'stage-smoke.png')
+  await contents.executeJavaScript('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+  const image = await contents.capturePage()
+  assert.equal(image.isEmpty(), false)
+  writeFileSync(screenshot, image.toPNG())
   await new Promise((resolve) => {
     contents.once('did-finish-load', resolve)
     contents.reload()
   })
   const restored = await contents.executeJavaScript(`(async () => {
-    const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
     const { useStageStore } = await import('/src/stores/stage.ts')
     const { useSettingsStore } = await import('/src/stores/settings.ts')
     const stage = useStageStore()
@@ -168,10 +182,6 @@ const timeout = setTimeout(() => { console.error('Desktop smoke timed out'); app
     const temperature = settings.config.consciousness.temperature
     const cooldownSeconds = settings.config.desktopAwareness.cooldownSeconds
     await stage.setDesktopAwarenessEnabled(false)
-    await router.push('/settings/consciousness')
-    await new Promise(resolve => setTimeout(resolve, 100))
-    document.querySelector('.desktop-awareness')?.scrollIntoView({ block: 'start' })
-    await new Promise(resolve => setTimeout(resolve, 100))
     return {
       restored,
       temperature,
@@ -186,8 +196,6 @@ const timeout = setTimeout(() => { console.error('Desktop smoke timed out'); app
   assert.equal(restored.stopped, true)
   assert.equal(restored.persistedOff, true)
 
-  const screenshot = path.join(app.getPath('userData'), 'stage-smoke.png')
-  writeFileSync(screenshot, (await contents.capturePage()).toPNG())
   console.log(JSON.stringify({ ok: true, ...result, restored }))
   console.log(`Screenshot: ${screenshot}`)
   clearTimeout(timeout)

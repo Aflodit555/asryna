@@ -20,9 +20,18 @@ const save = (file, value) => {
   finally { if (fs.existsSync(temp)) fs.unlinkSync(temp) }
 }
 function assertOffline() {
-  const code = `$ErrorActionPreference='Stop'; @(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne ${process.pid} -and $_.Name -in @('electron.exe','node.exe') -and ($_.ExecutablePath -like '*project_Aisling*' -or $_.CommandLine -like '*project_Aisling*') } | Select-Object -ExpandProperty ProcessId) | ConvertTo-Json -Compress`
-  const result = execFileSync('powershell.exe', ['-NoProfile', '-Command', code], { encoding: 'utf8', windowsHide: true }).trim()
-  if (result && result !== 'null' && result !== '[]') throw new Error('Close Aisling and its development server before backfill')
+  const code = `$ErrorActionPreference='Stop'
+    @(Get-CimInstance Win32_Process | Where-Object {
+      $_.ProcessId -ne ${process.pid} -and (
+        $_.Name -in @('Aisling.exe','Asryna.exe') -or
+        ($_.Name -in @('node.exe','electron.exe') -and (
+          $_.ExecutablePath -match 'project_Aisling|Asryna' -or $_.CommandLine -match 'project_Aisling|Asryna' -or
+          ($_.CommandLine -and $_.CommandLine.Contains($env:AISLING_REPOSITORY))
+        ))
+      )
+    } | Select-Object -ExpandProperty ProcessId) | ConvertTo-Json -Compress`
+  const result = execFileSync('powershell.exe', ['-NoProfile', '-Command', code], { encoding: 'utf8', windowsHide: true, env: { ...process.env, AISLING_REPOSITORY: path.resolve(__dirname, '..') } }).trim()
+  if (result && result !== 'null' && result !== '[]') throw new Error('Close Asryna and its development server before backfill')
 }
 function mergeSessions(targetData, sourceData) {
   const current = JSON.parse(targetData['aisling.conversations.v1']), previous = JSON.parse(sourceData['aisling.conversations.v1'])

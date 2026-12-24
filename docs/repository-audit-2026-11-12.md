@@ -1,6 +1,6 @@
 # Project_Aisling 仓库审计与产品化整理报告
 
-日期：2026-11-12（Asia/Shanghai）。仓库：`D:\Project\demo\project_Aisling`。仅本地审计、必要整理与验证；未 Commit、Push、Fetch、修改远程引用、Reset、Clean、Checkout、清空 Stash 或更改版本号。
+日期：2026-11-12（Asia/Shanghai）。仓库：`<repo>/project_Aisling`。仅本地审计、必要整理与验证；未 Commit、Push、Fetch、修改远程引用、Reset、Clean、Checkout、清空 Stash 或更改版本号。
 
 ## 1. 实际状态与审计范围
 

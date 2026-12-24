@@ -144,3 +144,32 @@ it('enforces fresh tool execution when Round 0 skips a required live-state refre
   expect(requests).toHaveLength(2)
   expect(requests[1]!.messages.some(m => m.role === 'tool' && String(m.content).includes('Morning Rain'))).toBe(true)
 })
+
+it('aborts the tool loop immediately when desktop lease is revoked during tool execution', async () => {
+  let providerCalls = 0
+  const provider = createOpenAICompatibleProvider({
+    baseUrl: 'https://offline.invalid', apiKey: 'test', model: 'test',
+    fetchImpl: async () => {
+      providerCalls++
+      const message = { content: null, tool_calls: [{ id: 'call_abort', type: 'function', function: { name: 'inspect_desktop', arguments: '{"mode":"text"}' } }] }
+      return Response.json({ choices: [{ message, finish_reason: 'tool_calls' }] })
+    },
+  })
+  const lease = new AbortController()
+  const runtime = createCharacterRuntime({
+    character: createCharacter({ id: 'a', name: 'A', persona: 'Aisling', capabilities: [] }),
+    getChatProvider: () => provider,
+    getDesktopChatSignal: () => lease.signal,
+    getTools: () => [{
+      name: 'inspect_desktop', description: 'inspect', parameters: {},
+      async run() {
+        lease.abort(new Error('desktop-revoked'))
+        throw new Error('desktop-revoked')
+      },
+    }],
+  })
+  const turn = await runtime.ingest(createUserTextStimulus({ source: 'test', text: 'Check my screen' }))
+  expect(turn.status).toBe('failed')
+  expect(providerCalls).toBe(1)
+  expect(runtime.history).toEqual([])
+})

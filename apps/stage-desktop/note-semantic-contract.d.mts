@@ -10,6 +10,8 @@ export interface SemanticRelationProposal {
 }
 export const semanticLimits: { intervalMs: number; callsPerHour: number; timeoutMs: number; outputTokens: number }
 export function refKey(ref: EvidenceRef): string
+export function parseJsonObject(raw: unknown): Record<string, unknown>
+export function isCompleteClauseSpan(content: string, quote: string): boolean
 export function parseSemanticJudgment(value: unknown, context: NoteFormationContext): SemanticJudgment
 export function authorizeSemantic(proposal: OperationProposal, context: { lookup(ref: EvidenceRef): { role: string } | undefined; complete: boolean }): boolean
 export function semanticRelationPlan(type: NoteRelationOperation['type'], scope: string,

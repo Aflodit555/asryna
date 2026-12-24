@@ -2,7 +2,7 @@
 
 ## 分支与检查点
 
-正式工作区为 `D:/Project/demo/project_Aisling`。开始时 `main` 指向稳定基线 v0.4.0 / `3d43f98cea8076184f13850b7183042a2c69a11c`，暂存区为空，有 28 个已跟踪文件修改及 9 个未跟踪文件。审查范围、二进制、常见凭证模式及可疑路径后，将 37 个源文件、测试及研究报告保存到新建的本地分支 `feature/perception-memory`。P2 检查点为 `220f9c7e349f1b5202856728a3c584a343463ee7`。P3 从该提交开始。测试 Profile、构建产物、模型凭证和本地 Worker 资源均在提交之外。 [P0 审计](perception-memory-p0-audit.md) · [P1 实现](perception-memory-p1-implementation.md) · [P2 实现](perception-memory-p2-implementation.md)
+正式工作区为 `<repo>/project_Aisling`。开始时 `main` 指向稳定基线 v0.4.0 / `3d43f98cea8076184f13850b7183042a2c69a11c`，暂存区为空，有 28 个已跟踪文件修改及 9 个未跟踪文件。审查范围、二进制、常见凭证模式及可疑路径后，将 37 个源文件、测试及研究报告保存到新建的本地分支 `feature/perception-memory`。P2 检查点为 `220f9c7e349f1b5202856728a3c584a343463ee7`。P3 从该提交开始。测试 Profile、构建产物、模型凭证和本地 Worker 资源均在提交之外。 [P0 审计](perception-memory-p0-audit.md) · [P1 实现](perception-memory-p1-implementation.md) · [P2 实现](perception-memory-p2-implementation.md)
 
 ## 来源、时间与形成
 

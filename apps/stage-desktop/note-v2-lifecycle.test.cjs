@@ -9,7 +9,9 @@ const { assertMemoryAuthority, canStartNoteV2 } = require('./memory-authority.cj
 const { createNoteFormationService } = require('./note-formation.cjs')
 const { createNoteV2Store } = require('./memory-database/store.cjs')
 const { startWorker } = require('./memory-database/client.cjs')
-const { messageDigest, readConversationSessions } = require('./memory-evidence.cjs')
+const { messageDigest, readConversationSessions, observationRecords } = require('./memory-evidence.cjs')
+const { operationFingerprint } = require('./memory-database/note-v1.cjs')
+const { observationProposals } = require('./observation-contract.mjs')
 
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p2')
@@ -64,6 +66,113 @@ async function propose(service, id, content) {
 }
 
 const native = { skip: !resources && 'Set AISLING_MEMORY_DB_P0_TEST_RESOURCES to P2 Worker resources', timeout: 75_000 }
+
+test('recovery reads both observation candidate formats and preserves Worker evidence after a job is pruned', native, async () => {
+  const report = session('report', 'I bought a handpan.')
+  const f = fixture([report])
+  let clock = Date.now()
+  const grant = { version: 2, id: randomUUID(), recipient: 'synthetic-recipient' }
+  const options = { now: () => clock, observationGrant: () => grant, observationActive: () => true }
+  const service = f.runtime(options)
+  let noteId
+  try {
+    assert.equal(service.recordInteractiveObservation({ kind: 'media', app: 'Player', title: 'Synthetic melody' }).accepted, true)
+    const attempt = await service.next()
+    assert.equal(attempt.kind, 'observation')
+    await service.prepare(attempt.id, attempt.attempt, [])
+    await service.submit(attempt.id, attempt.attempt, JSON.stringify({ items: [{
+      summary: 'The player displayed Synthetic melody.', kind: 'event', tags: ['melody'],
+      citations: [{ source: 'O1', line: 1 }], limit: 'identity',
+    }] }))
+    await service.next()
+    const { notes } = await service.listRecallHeads()
+    assert.equal(notes.length, 1)
+    noteId = notes[0].note.id
+  } finally { await service.close() }
+
+  const stored = JSON.parse(fs.readFileSync(f.jobs, 'utf8'))
+  const batch = stored.batches[0]
+  const ground = batch.evidence[0]
+  batch.prepared = { refs: [ground], candidates: [
+    { id: randomUUID(), version: 1, grounds: [ground] },
+    { id: randomUUID(), version: 1, grounds: [ground], evidence: [ground, source(report)] },
+  ] }
+  fs.writeFileSync(f.jobs, JSON.stringify(stored))
+  const reopened = f.runtime(options)
+  try {
+    await reopened.recover()
+    assert.equal(JSON.parse(fs.readFileSync(f.jobs, 'utf8')).batches.length, 1)
+    // A removed report invalidates the preparation record, but was never a dependency of the formed Note.
+    const changed = { ...f.readData(), ...dataFor([]) }
+    reopened.privacy.beforeConversationChange(f.readData(), changed)
+    fs.writeFileSync(f.conversations, JSON.stringify(reopened.privacy.sanitizedData(changed)))
+    clock += 16 * 60_000
+    await reopened.recover()
+    const completed = JSON.parse(fs.readFileSync(f.jobs, 'utf8')).batches
+    assert.equal(completed.length, 1)
+    assert.equal(completed[0].prepared, undefined)
+    assert.equal(observationRecords(f.readData()).length, 1)
+    assert.deepEqual((await reopened.listRecallHeads()).notes.map(head => head.note.id), [noteId])
+    assert.equal(reopened.privacy.pending(), false)
+  } finally { await reopened.close() }
+
+  // Simulate a historical job that was already pruned by an older runtime.
+  // The actual Note and all its Worker evidence remain available.
+  fs.writeFileSync(f.jobs, JSON.stringify({ ...stored, batches: [] }))
+  clock += 31 * 24 * 60 * 60_000
+  const withoutJob = f.runtime(options)
+  try {
+    await withoutJob.recover()
+    assert.equal(observationRecords(f.readData())[0].compacted, true)
+    assert.deepEqual((await withoutJob.listRecallHeads()).notes.map(head => head.note.id), [noteId])
+  } finally { await withoutJob.close() }
+
+  delete batch.prepared.candidates[0].grounds
+  fs.writeFileSync(f.jobs, JSON.stringify(stored))
+  assert.throws(() => f.runtime(options), /invalid-formation-jobs/)
+})
+
+test('a saved pre-Phase-6-B observation command settles using its exact legacy fingerprint', native, async () => {
+  const f = fixture([])
+  const grant = { version: 2, id: randomUUID(), recipient: 'synthetic-recipient' }
+  const options = { autonomous: true, observationGrant: () => grant, observationActive: () => true }
+  const service = f.runtime(options)
+  let fingerprint, operationId, noteId
+  try {
+    assert(service.recordInteractiveObservation({ kind: 'media', app: 'Player', title: 'Synthetic archived track' }).accepted)
+    const job = await service.next()
+    const context = await service.prepare(job.id, job.attempt, [])
+    const raw = JSON.stringify({ items: [{
+      summary: 'The player displayed Synthetic archived track.', kind: 'event', tags: ['music'],
+      citations: [{ source: 'O1', line: 1 }], limit: 'identity',
+    }] })
+    await service.submit(job.id, job.attempt, raw)
+    const proposal = observationProposals(raw, context.observation)[0]
+    const state = JSON.parse(fs.readFileSync(f.jobs, 'utf8'))
+    const batch = state.batches[0]
+    const item = batch.items[0]
+    operationId = item.operationId
+    noteId = item.noteId
+    // The older release included the entire observation as context, in addition to its exact cited line.
+    fingerprint = operationFingerprint({
+      action: 'ADD', id: noteId, operationId, reason: proposal.reason, meaning: proposal.draft.meaning,
+      sources: { evidence: proposal.draft.citations.map(c => c.ref) }, contextEvidence: batch.prepared.refs,
+    })
+    assert.notEqual(fingerprint, item.fingerprint)
+    item.fingerprint = fingerprint
+    fs.writeFileSync(f.jobs, JSON.stringify(state))
+  } finally { await service.close() }
+  const restored = f.runtime(options)
+  try {
+    await restored.recover()
+    assert.equal((await restored.listRecallHeads()).notes[0].note.id, noteId)
+  } finally { await restored.close() }
+  const worker = startWorker(f.config())
+  try {
+    await worker.ready
+    assert.equal((await worker.request('getOperationReceipt', [operationId])).value.fingerprint, fingerprint)
+  } finally { await worker.close() }
+})
 
 test('runtime approval defaults to review, and authority cannot be switched over legacy or pinned data', native, async () => {
   const input = session('input', '用户报告手碟已经购买。', '准备记录手碟。', '采购已经完成。')

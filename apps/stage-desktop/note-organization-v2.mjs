@@ -1,5 +1,5 @@
 import { rankNoteHeads, terms } from './memory-text.mjs'
-import { authorizeSemantic } from './note-semantic-contract.mjs'
+import { authorizeSemantic, isCompleteClauseSpan } from './note-semantic-contract.mjs'
 
 const normalized = text => text.normalize('NFKC').toLowerCase().replace(/\s+/gu, ' ').trim().replace(/[。.]+$/u, '')
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -65,8 +65,7 @@ export function mergeOrganizationCandidates(query, heads, focus = undefined, rel
 function userQuotes(proposal, lookup) {
   return proposal.draft.citations.filter(c => {
     const message = lookup(c.ref)
-    return message?.role === 'user' && (normalized(message.content) === normalized(c.quote)
-      || clauses(message.content).includes(normalized(c.quote)))
+    return message?.role === 'user' && isCompleteClauseSpan(message.content, c.quote)
   }).map(c => c.quote)
 }
 
@@ -113,7 +112,7 @@ export function authorizeOrganization(proposal, { heads, complete, lookup }) {
     }
     if (note.basis === 'direct') return supported || (!quotes.length && note.kind === 'event'
       && proposal.draft.citations.length === 1 && lookup(proposal.draft.citations[0].ref)?.role === 'assistant'
-      && note.content === 'Aisling 发言：' + lookup(proposal.draft.citations[0].ref).content)
+      && ['Asryna 发言：', 'Aisling 发言：'].some(prefix => note.content === prefix + lookup(proposal.draft.citations[0].ref).content))
     // Inferences stay explicitly uncertain and cannot silently replace a prior interpretation.
     const sessions = new Set(proposal.draft.citations.filter(c => lookup(c.ref)?.role === 'user').map(c => c.ref.sessionId))
     const shared = (note.tags ?? []).filter(tag => quotes.every(quote => quote.includes(tag)))

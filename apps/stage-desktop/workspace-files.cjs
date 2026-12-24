@@ -8,7 +8,15 @@ const MAX_READ_LINES = 120
 
 const DENIED_DIR_NAMES = new Set(['.git', 'node_modules', '.local', '.hg', '.svn'])
 const DENIED_FILE_PATTERN = /^(?:\.env(?:\..+)?|id_rsa.*|id_ed25519.*|aisling-store\.json|.*(?:secret|credential|password|private.?key).*|\..*token.*)$|\.(?:pem|key|p12|pfx|jks|keystore)$/iu
+const PEM_PRIVATE_KEY_PATTERN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gu
 const INLINE_SECRET_PATTERN = /(?:-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----|\bsk-[A-Za-z0-9_-]{8,}\b|\bghp_[A-Za-z0-9]{20,}\b|\bAIza[0-9A-Za-z_-]{20,}\b|((?:api[_-]?key|access[_-]?token|secret[_-]?key|password|passwd|private[_-]?key)\s*[:=]\s*['"]?)[^\s'"`,;]{6,})/giu
+
+function redactPemBlocks(text) {
+  return text.replace(PEM_PRIVATE_KEY_PATTERN, match => {
+    const lineCount = match.split(/\r?\n/u).length
+    return Array.from({ length: lineCount }, () => '[redacted-secret]').join('\n')
+  })
+}
 
 function redactSecrets(line) {
   return line.replace(INLINE_SECRET_PATTERN, (match, prefix) => prefix ? `${prefix}[redacted-secret]` : '[redacted-secret]')
@@ -21,10 +29,21 @@ function isDeniedSegment(name, isDir) {
   return false
 }
 
+function hasDeniedRelativePath(relative, expectDir) {
+  if (!relative) return false
+  const segments = relative.split(path.sep)
+  for (let i = 0; i < segments.length; i++) {
+    const isLast = i === segments.length - 1
+    if (isDeniedSegment(segments[i], isLast ? expectDir : true)) return true
+  }
+  return false
+}
+
 function withinRoot(canonicalRoot, candidateRealPath) {
   const normRoot = process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot
   const normTarget = process.platform === 'win32' ? candidateRealPath.toLowerCase() : candidateRealPath
-  return normTarget === normRoot || normTarget.startsWith(normRoot + path.sep)
+  const prefix = normRoot.endsWith(path.sep) ? normRoot : normRoot + path.sep
+  return normTarget === normRoot || normTarget.startsWith(prefix)
 }
 
 /**
@@ -64,23 +83,20 @@ function createWorkspaceReader(initialRoot = null) {
     if (!withinRoot(canonicalRoot, joined)) return { error: 'path-outside-workspace' }
     const relative = path.relative(canonicalRoot, joined)
     if (relative.startsWith('..') || path.isAbsolute(relative)) return { error: 'path-outside-workspace' }
-    if (relative) {
-      const segments = relative.split(path.sep)
-      for (let i = 0; i < segments.length; i++) {
-        const isLast = i === segments.length - 1
-        if (isDeniedSegment(segments[i], isLast ? expectDir : true)) {
-          return { error: 'denied-sensitive' }
-        }
-      }
-    }
+    if (hasDeniedRelativePath(relative, expectDir)) return { error: 'denied-sensitive' }
     let real
     try { real = fs.realpathSync(joined) }
     catch { return { error: 'not-found' } }
     if (!withinRoot(canonicalRoot, real)) return { error: 'path-outside-workspace' }
-    const stat = fs.statSync(real)
+    const canonicalRelative = path.relative(canonicalRoot, real)
+    if (canonicalRelative.startsWith('..') || path.isAbsolute(canonicalRelative)) return { error: 'path-outside-workspace' }
+    if (hasDeniedRelativePath(canonicalRelative, expectDir)) return { error: 'denied-sensitive' }
+    let stat
+    try { stat = fs.statSync(real) }
+    catch { return { error: 'read-failed' } }
     if (expectDir && !stat.isDirectory()) return { error: 'not-a-directory' }
     if (!expectDir && !stat.isFile()) return { error: 'not-a-file' }
-    return { real, relative: relative.replace(/\\/g, '/') || '.' }
+    return { real, relative: canonicalRelative.replace(/\\/g, '/') || '.' }
   }
 
   function list(subpath = '') {
@@ -120,23 +136,27 @@ function createWorkspaceReader(initialRoot = null) {
     const start = Number.isInteger(startLine) && startLine >= 1 ? startLine : 1
     const limit = Number.isInteger(maxLines) && maxLines >= 1 ? Math.min(maxLines, MAX_READ_LINES) : 80
 
-    const fd = fs.openSync(resolved.real, 'r')
     let buf
     let statSize = 0
     try {
-      statSize = fs.fstatSync(fd).size
-      const probeLen = Math.min(statSize, 4096)
-      const probe = Buffer.alloc(probeLen)
-      fs.readSync(fd, probe, 0, probeLen, 0)
-      if (probe.includes(0)) return { ok: false, error: 'binary-file' }
-      const readLen = Math.min(statSize, 65536)
-      buf = Buffer.alloc(readLen)
-      fs.readSync(fd, buf, 0, readLen, 0)
-    } finally {
-      fs.closeSync(fd)
+      const fd = fs.openSync(resolved.real, 'r')
+      try {
+        statSize = fs.fstatSync(fd).size
+        const probeLen = Math.min(statSize, 4096)
+        const probe = Buffer.alloc(probeLen)
+        fs.readSync(fd, probe, 0, probeLen, 0)
+        if (probe.includes(0)) return { ok: false, error: 'binary-file' }
+        const readLen = Math.min(statSize, 65536)
+        buf = Buffer.alloc(readLen)
+        fs.readSync(fd, buf, 0, readLen, 0)
+      } finally {
+        fs.closeSync(fd)
+      }
+    } catch {
+      return { ok: false, error: 'read-failed' }
     }
 
-    const allLines = buf.toString('utf8').split(/\r?\n/u)
+    const allLines = redactPemBlocks(buf.toString('utf8')).split(/\r?\n/u)
     const slice = allLines.slice(start - 1, start - 1 + limit)
     let text = ''
     let emitted = 0

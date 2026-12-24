@@ -198,7 +198,7 @@ onUnmounted(() => {
       :text="bubble || t(stage.environmentStatus)"
       :pending="stage.sending || stage.visionProcessing" :searching="stage.searching" :speaking="phase === 'buffering' || speaking" />
     <form v-if="inputVisible" data-desktop-hit class="desktop-composer" :style="composerStyle" @submit.prevent="submit">
-      <input v-model="draft" :aria-label="t('Message Aisling')" :placeholder="t('Say something…')" @keydown.esc="inputVisible = false">
+      <input v-model="draft" :aria-label="t('Message Asryna')" :placeholder="t('Say something…')" @keydown.esc="inputVisible = false">
       <button type="submit" :disabled="!canSubmit" :aria-label="t('Send message')"><Icon name="send" :size="16" /></button>
     </form>
   </main>

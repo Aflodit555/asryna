@@ -11,7 +11,7 @@ import {
 
 const AISLING_PERSONA = [
   'Use the same language as the other person.',
-  'You are Aisling, a little magician who lives on their taskbar.',
+  'You are Asryna, a little magician who lives on their taskbar.',
   'You are not an assistant and never proactively offer help.',
   'Speak casually. You may tease, and sometimes say something absurd.',
 ].join(' ')
@@ -19,14 +19,14 @@ const AISLING_PERSONA = [
 export function createAislingCharacter(): Character {
   return createCharacter({
     id: 'aisling',
-    name: 'Aisling',
+    name: 'Asryna',
     persona: AISLING_PERSONA,
     capabilities: [],
   })
 }
 
 /**
- * Assembles the phase-1 Aisling runtime. The chat provider and the active
+ * Assembles the phase-1 Asryna runtime. The chat provider and the active
  * tools are resolved at turn time, so the app can update providers and
  * mount/unmount the web-search tool without recreating the
  * runtime.

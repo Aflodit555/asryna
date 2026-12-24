@@ -134,9 +134,50 @@ describe('detectRequiredFreshTool (E2 structural guard & A4 past-tense exclusion
   })
 
   it('never forces live tools for past-tense mentions or casual opinion follow-ups', () => {
-    for (const text of ['昨天那个网页设计得太丑了', '你觉得这首歌好听吗？', '上次听的那首歌叫什么来着', '明天开会好紧张']) {
+    for (const text of [
+      '昨天那个网页设计得太丑了',
+      '你觉得这首歌好听吗？',
+      '上次听的那首歌叫什么来着',
+      '明天开会好紧张',
+      '换个话题吧',
+      '再见',
+      '现在不想聊这个',
+      'change of subject please',
+      'next week is super busy',
+    ]) {
       expect(detectRequiredFreshTool(createUserTextStimulus({ source: 'test', text }), [...mediaHistory, ...desktopHistory], tools))
         .toBeUndefined()
+    }
+  })
+
+  it('preserves existing hot media state in onSnapshot during slow-path inspect_desktop and marks outputs untrusted', async () => {
+    const onSnapshot = vi.fn()
+    const hot = snapshot({
+      media: [{ app: 'cloudmusic', title: 'Midnight Echo', artist: 'Luna Drift' }],
+      mic: ['USB Mic'],
+      headphones: 'WH-1000XM5',
+    })
+    const observeWindow = vi.fn(async (requestId: string) => ({
+      requestId,
+      fromStageHandoff: true,
+      context: snapshot({ focus: { app: 'Edge', title: 'Docs', text: 'Webpage content' }, media: [] }),
+    }))
+    const [inspectDesktop] = createDesktopPerceptionTools({
+      isEnabled: () => true,
+      canSendDesktopChat: () => true,
+      visualAllowed: () => true,
+      getHotSnapshot: () => hot,
+      requestFreshContext: vi.fn(),
+      observeWindow,
+      onSnapshot,
+      now: () => 10_500,
+    })
+    const res = await inspectDesktop!.run({ mode: 'text', target: 'webpage' }, { supportsImages: true })
+    expect(onSnapshot).toHaveBeenCalledOnce()
+    expect(onSnapshot.mock.calls[0]![0].media).toEqual(hot.media)
+    expect(onSnapshot.mock.calls[0]![0].headphones).toBe('WH-1000XM5')
+    if (typeof res !== 'string') {
+      expect(JSON.parse(res.content)).toMatchObject({ untrustedObservationData: true, source: 'foreground-window' })
     }
   })
 })

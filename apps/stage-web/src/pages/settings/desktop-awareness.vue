@@ -11,13 +11,11 @@ const settings = useSettingsStore()
 const stage = useStageStore()
 const agreement = ref<InstanceType<typeof ConsentDialog>>()
 const reviewedRecipient = ref<string>()
-const workspaceError = ref('')
-const hasWorkspaceBridge = computed(() => typeof window !== 'undefined' && !!window.aislingDesktop?.workspaceFiles?.chooseRoot)
 
 const topics = computed(() => [
-  { icon: '◈', title: 'What Aisling can see', description: t('Aisling can read text or capture an image of the app window you’re using, including the last verified window when you switch to Aisling. It can also read Windows playback information and use recent observations to follow your activity.') },
+  { icon: '◈', title: 'What Asryna can see', description: t('Asryna can read text or capture an image of the app window you’re using, including the last verified window when you switch to Asryna. It can also read Windows playback information and use recent observations to follow your activity.') },
   { icon: '↗', title: 'Where that information goes', description: t('Observations are sampled and selected on this device. Selected window text, images, playback details or short context may be sent as needed to TypeSafe / Jev or your configured Chat Provider.') },
-  { icon: '⌁', title: 'When Aisling speaks', description: t('Aisling can answer when you ask about your environment and may speak up when something is worth noticing.') },
+  { icon: '⌁', title: 'When Asryna speaks', description: t('Asryna can answer when you ask about your environment and may speak up when something is worth noticing.') },
   { icon: '⛨', title: 'You stay in control', description: t('Turn off desktop awareness at any time to stop new collection and sharing from this feature.') },
 ])
 
@@ -51,15 +49,6 @@ function toggle(enabled: boolean) {
   agreement.value?.open()
 }
 
-async function chooseWorkspace() {
-  workspaceError.value = ''
-  try { await stage.chooseWorkspaceRoot() } catch { workspaceError.value = 'Could not save settings.' }
-}
-
-async function revokeWorkspace() {
-  workspaceError.value = ''
-  try { await stage.setWorkspaceRoot(null) } catch { workspaceError.value = 'Could not save settings.' }
-}
 </script>
 
 <template>
@@ -69,21 +58,11 @@ async function revokeWorkspace() {
       :disabled="!settings.loaded || settings.moduleBusy.desktopAwareness" :status="settings.moduleError.desktopAwareness" @change="toggle" />
     <DesktopAwarenessForm />
 
-    <div v-if="hasWorkspaceBridge" class="module-toggle workspace-row">
-      <span class="workspace-label">{{ t('Workspace folder (read-only)') }}</span>
-      <div class="workspace-controls">
-        <span class="workspace-status">{{ stage.workspaceRootActive ? stage.workspaceRootName : t('Off') }}</span>
-        <button type="button" class="btn workspace-btn" @click="chooseWorkspace">{{ t('Choose folder') }}</button>
-        <button v-if="stage.workspaceRootActive" type="button" class="btn workspace-btn" @click="revokeWorkspace">{{ t('Revoke') }}</button>
-      </div>
-    </div>
-    <p v-if="workspaceError" class="error" role="status">{{ t(workspaceError) }}</p>
-
     <ConsentDialog
       ref="agreement"
       id="awareness-agreement"
-      title="Let Aisling see what you’re doing"
-      subtitle="Desktop awareness helps Aisling follow what is happening in the app you’re using and join the conversation at the right moment."
+      title="Let Asryna see what you’re doing"
+      subtitle="Desktop awareness helps Asryna follow what is happening in the app you’re using and join the conversation at the right moment."
       :topics="topics"
       checkbox-label="I’ve read and agree to the desktop awareness description."
       :busy="settings.moduleBusy.desktopAwareness"
@@ -95,9 +74,4 @@ async function revokeWorkspace() {
 
 <style scoped>
 .awareness-page { max-width: 33rem }
-.workspace-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 1.25rem; }
-.workspace-label { flex: none; white-space: nowrap; }
-.workspace-controls { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.workspace-status { color: var(--muted); font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.workspace-btn { min-height: 28px; padding: 3px 10px; font-size: .82rem; }
 </style>

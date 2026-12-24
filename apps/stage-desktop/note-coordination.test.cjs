@@ -32,9 +32,17 @@ test('three complete Prompt examples match the unchanged Parser and authorizatio
     assert(authorizeOrganization(item.proposal, { heads: context.notes.map(note => ({ note })), complete: true,
       lookup: ref => context.evidence.find(e => e.ref.digest === ref.digest)?.message }))
     const invalid = structuredClone(formationExamples[i]); invalid.semantic.relation = 'state-change'; invalid.semantic.target = null
-    assert.throws(() => parseNoteBatch(JSON.stringify({ items: [invalid] }), context), /semantic-target/)
+    const degradedSemantic = parseNoteBatch(JSON.stringify({ items: [invalid] }), context)[0]
+    assert(degradedSemantic.proposal && !degradedSemantic.proposal.semantic && degradedSemantic.proposal.semanticError === 'semantic-target')
     const state = structuredClone(formationExamples[i]); state.draft.state = { scope: '不存在的状态维度', value: '完成' }
-    assert.throws(() => parseNoteBatch(JSON.stringify({ items: [state] }), context), /draft-state/)
+    const degradedState = parseNoteBatch(JSON.stringify({ items: [state] }), context)[0]
+    assert(degradedState.proposal && !degradedState.proposal.draft.meaning.state && degradedState.proposal.stateDropped === 'draft-state')
+    if (context.notes.length) {
+      const badUpdate = structuredClone(formationExamples[i]); badUpdate.action = 'UPDATE'; badUpdate.target = 'N1'; badUpdate.semantic.target = null
+      assert.throws(() => parseNoteBatch(JSON.stringify({ items: [badUpdate] }), context), /semantic-target/)
+      const badUpdateState = structuredClone(formationExamples[i]); badUpdateState.action = 'UPDATE'; badUpdateState.target = 'N1'; badUpdateState.draft.state = { scope: '不存在的状态维度', value: '完成' }
+      assert.throws(() => parseNoteBatch(JSON.stringify({ items: [badUpdateState] }), context), /draft-state/)
+    }
     assert(Buffer.byteLength(JSON.stringify(formationInput(context).messages)) <= 15000)
   }
   assert.equal(formationExamples[1].semantic.relation, 'independent')

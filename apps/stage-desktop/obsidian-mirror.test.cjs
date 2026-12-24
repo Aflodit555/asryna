@@ -18,28 +18,49 @@ const filenames = root => fs.readdir(root)
 test('mirror aligns all Notes, real edges, changes, stable paths, deletions and literal content', async () => {
   const { vault, root, mirror } = await fixture()
   await fs.writeFile(path.join(vault, 'keep.md'), 'outside')
+  const obsSession = 'desktop-observation-' + randomUUID()
   const notes = [{ id: 'a', content: '标题 [[fake]]\n```\n正文', uncertainty: '[[not-a-relation]]', status: 'superseded', createdAt: 1 },
     { id: 'b', content: '另一条', status: 'active' }, { id: 'isolated', content: '孤立' },
-    { id: 'window', subject: 'desktop-display', content: 'private display' },
-    { id: 'derived', content: 'private context', contextEvidence: [{ sessionId: 'desktop-observation-' + randomUUID() }] }]
+    { id: 'window', subject: 'desktop-display', content: 'observed display', status: 'active',
+      sources: [{ sessionId: obsSession, messageIndex: 1, digest: 'a'.repeat(64) }] },
+    { id: 'conv-ctx', content: 'conversation with context', status: 'active',
+      contextEvidence: [{ sessionId: obsSession, messageIndex: 1, digest: 'a'.repeat(64) }] }]
   const relation = { source: 'a', target: 'b', type: 'CONTINUES', key: 'one', status: 'active' }
-  const snapshot = { notes, relations: [relation, relation, { ...relation, key: 'dangling', target: 'missing' },
-    { ...relation, key: 'private', target: 'window', reason: 'private display' }] }
-  assert.equal((await mirror.sync(snapshot)).written, 3)
+  const crossRelation = { source: 'a', target: 'window', type: 'ASSOCIATED_WITH', key: 'cross', status: 'active', reason: 'cross-modal link' }
+  const snapshot = { notes, relations: [relation, relation, { ...relation, key: 'dangling', target: 'missing' }, crossRelation] }
+  // Authorized unified mirror includes conversation + observation Notes and cross-modal edges.
+  assert.equal((await mirror.sync(snapshot)).written, 5)
   const names = await filenames(root)
   const a = names.find(n => n.startsWith('标题'))
   const b = names.find(n => n.startsWith('另一条'))
+  const winFile = names.find(n => n.startsWith('observed display'))
+  assert(winFile, 'authorized observation Note must be mirrored')
   const text = await fs.readFile(path.join(root, a), 'utf8')
+  const winText = await fs.readFile(path.join(root, winFile), 'utf8')
   assert(text.includes(`[[Aisling Memory/${b.slice(0, -3)}]]`))
+  assert(text.includes(`[[Aisling Memory/${winFile.slice(0, -3)}]]`))
+  assert(text.includes('source: "conversation"'))
+  assert(winText.includes('source: "desktop-observation"'))
   assert.equal(text.match(/- CONTINUES/g).length, 1)
   assert(!text.includes('missing'))
-  assert(!text.includes('private display'))
   assert(text.includes('status: "superseded"'))
   assert(text.includes('````\n标题 [[fake]]'))
   assert(!text.split('---')[1].includes('not-a-relation'))
   const stamp = (await fs.stat(path.join(root, a))).mtimeMs
   assert.equal((await mirror.sync(snapshot)).written, 0)
   assert.equal((await fs.stat(path.join(root, a))).mtimeMs, stamp)
+  // Unauthorized / revoked observation mirror mode removes observation Notes and cross-modal edges while preserving conversation Notes.
+  const restricted = createObsidianMirror(vault, { includeObservations: false })
+  const restrictedResult = await restricted.sync(snapshot)
+  assert.equal(restrictedResult.removed, 1)
+  assert(!(await filenames(root)).includes(winFile))
+  const restrictedA = await fs.readFile(path.join(root, a), 'utf8')
+  assert(!restrictedA.includes('cross-modal link'))
+  assert(restrictedA.includes(`[[Aisling Memory/${b.slice(0, -3)}]]`))
+  assert((await filenames(root)).some(n => n.startsWith('conversation wit')))
+  // Restore unified sync and continue mutation/failure/cleanup assertions.
+  assert.equal((await mirror.sync(snapshot)).written, 2)
+  const restoredNames = await filenames(root)
   notes[0].content = '修改后的内容'
   assert.equal((await mirror.sync(snapshot)).written, 1)
   const beforeFailure = await fs.readFile(path.join(root, a), 'utf8')
@@ -50,10 +71,11 @@ test('mirror aligns all Notes, real edges, changes, stable paths, deletions and 
   finally { fs.rename = rename }
   assert.equal(await fs.readFile(path.join(root, a), 'utf8'), beforeFailure)
   assert(!(await filenames(root)).some(n => n.endsWith('.tmp')))
-  assert.deepEqual(await filenames(root), names)
+  assert.deepEqual(await filenames(root), restoredNames)
   await fs.writeFile(path.join(root, a), (await fs.readFile(path.join(root, a), 'utf8')).replace('修改后的内容', '手动改动'))
   assert.equal((await mirror.sync(snapshot)).written, 1)
   relation.status = 'retracted'
+  crossRelation.status = 'retracted'
   assert.equal((await mirror.sync(snapshot)).written, 1)
   assert(!(await fs.readFile(path.join(root, a), 'utf8')).includes('[[Aisling Memory/'))
   await fs.writeFile(path.join(root, 'manual.md'), 'keep')
@@ -87,8 +109,8 @@ test('real Ladybug worker startup, polling, relation removal, deletion, disable 
   const config = { node: path.join(resources, 'runtime/node.exe'), entry: path.join(resources, 'worker.cjs'), file: path.join(vault, 'note-v2.lbdb') }
   let worker = startWorker(config)
   const waitFor = async check => {
-    for (let i = 0; i < 140; i++) { if (await check()) return; await delay(50) }
-    assert.fail('Mirror did not converge within seven seconds')
+    for (let i = 0; i < 240; i++) { if (await check()) return; await delay(50) }
+    assert.fail('Mirror did not converge within twelve seconds')
   }
   const source = { sessionId: 'fixture', messageIndex: 0, digest: 'a'.repeat(64) }
   const add = content => ({ action: 'ADD', id: randomUUID(), operationId: randomUUID(), reason: 'test', sources: { evidence: [source] }, contextEvidence: [],

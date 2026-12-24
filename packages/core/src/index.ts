@@ -64,6 +64,7 @@ export { createDuckDuckGoLiteWebSearchProvider } from './providers/duckduckgo-li
 export { createWebSearchTool } from './tools/web-search-tool'
 
 export type {
+  AutonomousMemoryContext,
   CharacterRuntime,
   CharacterRuntimeOptions,
   ChatRuntimeDiagnostic,

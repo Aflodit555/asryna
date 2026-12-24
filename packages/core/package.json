@@ -1,9 +1,9 @@
 {
   "name": "@aisling/core",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
-  "description": "Framework-agnostic Aisling character runtime: Stimulus, Character, Capability, Provider, Output.",
+  "description": "Framework-agnostic Asryna character runtime: Stimulus, Character, Capability, Provider, Output.",
   "exports": {
     ".": "./src/index.ts"
   },

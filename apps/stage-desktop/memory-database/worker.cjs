@@ -49,18 +49,20 @@ async function run() {
     return result
   }
   let stopMirror = async () => {}
-  let mirrorState = { enabled: false, vault: '', running: false, error: '' }
+  let mirrorState = { enabled: false, vault: '', includeObservations: true, running: false, error: '' }
   async function configureMirror(config) {
-    if (mirrorState.running && config.enabled && config.vault === mirrorState.vault) return mirrorState
+    const includeObservations = config.includeObservations !== false
+    if (mirrorState.running && config.enabled && config.vault === mirrorState.vault
+      && mirrorState.includeObservations === includeObservations) return mirrorState
     await stopMirror()
-    mirrorState = { ...config, running: false, error: '' }
+    mirrorState = { ...config, includeObservations, running: false, error: '' }
     if (config.enabled) {
       try {
         const { validateVault, startObsidianMirror } = require('./obsidian-mirror.cjs')
         await validateVault(config.vault)
         mirrorState.running = true
         stopMirror = startObsidianMirror(() => store.mirrorSnapshot(), enqueue, config.vault,
-          error => { mirrorState.error = error ? 'Obsidian sync failed.' : '' })
+          error => { mirrorState.error = error ? 'Obsidian sync failed.' : '' }, 5000, { includeObservations })
       } catch { mirrorState.error = 'Invalid Obsidian vault.' }
     }
     return mirrorState

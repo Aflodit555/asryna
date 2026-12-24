@@ -1,14 +1,14 @@
 {
   "name": "@aisling/stage-desktop",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
-  "description": "Windows Electron host for the Aisling Stage.",
+  "description": "Windows Electron host for the Asryna Stage.",
   "main": "main.cjs",
   "scripts": {
     "dev": "node ../../scripts/dev-desktop.mjs",
     "test:smoke": "electron smoke.cjs",
     "test:smoke:prod": "electron prod-smoke.cjs",
-    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --resolveJsonModule --target ES2022 --module commonjs main.cjs desktop-app.cjs preload.cjs desktop-activity.cjs desktop-judge.cjs desktop-protocol.cjs desktop-store.cjs memory-database/worker.cjs"
+    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --resolveJsonModule --target ES2022 --module commonjs main.cjs desktop-app.cjs preload.cjs desktop-activity.cjs desktop-judge.cjs desktop-protocol.cjs desktop-store.cjs workspace-files.cjs memory-database/worker.cjs"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",

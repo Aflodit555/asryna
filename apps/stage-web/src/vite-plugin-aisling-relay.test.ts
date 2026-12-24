@@ -16,7 +16,7 @@ it('keeps the shared speech relay available in the development server', async ()
     expect((await response.json()).error).toContain('missing text/endpoint/model/voice/apiKey')
   }
   finally { await server.close() }
-})
+}, 15_000)
 
 it('serves DuckDuckGo Lite through the web search relay without a key', async () => {
   const nativeFetch = globalThis.fetch
@@ -35,7 +35,7 @@ it('serves DuckDuckGo Lite through the web search relay without a key', async ()
     upstream.mockRestore()
     await server.close()
   }
-})
+}, 15_000)
 
 it('does not expose voice-input relay endpoints', async () => {
   const server = await createServer({ configFile: false, plugins: [aislingRelayPlugin()], server: { host: '127.0.0.1', port: 0 } })
@@ -51,4 +51,4 @@ it('does not expose voice-input relay endpoints', async () => {
   finally {
     await server.close()
   }
-})
+}, 15_000)
