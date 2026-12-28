@@ -1,6 +1,6 @@
 # Asryna 项目文档
 
-Project Aisling 自 **v0.4.2** 起正式更名为 Asryna。本版正在准备发布。功能变更和验证范围见 [CHANGELOG](../CHANGELOG.md#v042-unreleased)，安装与启动见 [README](../README.md)。
+Project Aisling 自 **v0.4.2** 起正式更名为 Asryna。当前源码版本为 **v0.4.3**。功能变更见 [CHANGELOG](../CHANGELOG.md#v043-unreleased)，安装与启动见 [README](../README.md)。
 
 ## 使用指南
 

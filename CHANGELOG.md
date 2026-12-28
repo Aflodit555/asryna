@@ -1,12 +1,20 @@
 # Changelog
 
+## v0.4.3 (unreleased)
+
+- Initialize the desktop profile on first launch and acquire the single-instance lock before profile setup. Report startup failures by category. Development uses an isolated profile by default, with explicit commands for the standard user profile.
+- Stage an unsigned Windows x64 application directory with Unicode-safe resource paths and integrity checks for the memory worker using `pnpm stage:windows`.
+- Refresh Stage and Settings with a shared paper-and-ink design and a charcoal dark theme. Return directly from Desktop Mode to Stage and simplify the idle character status.
+- Keep the desktop character above other windows when **Always on top** is enabled and the Windows taskbar is outside the topmost window group.
+- Use one **Enable memory** switch for Note formation, organization and recall. Migrate legacy settings in the desktop host and renderer without expanding permissions. Configure embeddings directly in Memory.
+- Infer the Alibaba TTS transport from the speech configuration and stop playback when speech is disabled or reconfigured. Simplify Web Search to a single switch.
+- Move the Desktop Awareness cooldown out of **Advanced**. Allow 10–180 seconds and preserve higher legacy values until edited. Keep the read-only workspace folder in **Advanced**.
+
 ## v0.4.2 (unreleased)
 
-- **Asryna rename & profile compatibility**: Project Aisling becomes Asryna while retaining existing desktop profiles, renderer origin (`aisling://stage`), storage keys, and Obsidian mirror directories.
-- **Windows productization & first-run reliability**: Add automatic first-run desktop profile initialization, single-instance lock ordering, dev-profile isolation (`AISLING_DEV_PROFILE` / `--user-profile`), Unicode-safe resource/Worker staging (`pnpm stage:windows`) with integrity verification, and categorized startup diagnostics.
-- **Stage & Settings UI and dark mode**: Introduce the comic/notebook paper-and-ink UI across Stage and Settings, unify Stage and Settings under the charcoal print-proof dark theme (`#14161A` canvas and Electron native window background), route Desktop Mode return directly to Stage without flash or focus-ring artifacts, and simplify idle character status.
-- **Memory & Settings consolidation**: Unify Memory formation, organization, and recall under a single `Enable memory` switch with atomic main-process and renderer migration of legacy sub-switches without expanding permissions; flatten Memory Embedding and Speech configuration with automatic Alibaba TTS HTTP/WebSocket transport inference and immediate playback stop on disable/reconfigure; simplify Web Search to a single toggle; and move Desktop Awareness cooldown outside `Advanced` (10–180s bound preserving higher legacy values until adjusted, leaving only the read-only workspace folder inside `Advanced`).
-- **Unified observation memory & perception tools**: Integrate consented desktop and media observations into Note formation, retrieval, erasure, and Obsidian mirror projection with crash recovery, alongside on-demand desktop, media, and read-only workspace tools.
+- Project Aisling becomes Asryna. The desktop host retains the existing profile, renderer origin and Obsidian mirror directory.
+- Integrate consented desktop and media observations into Note formation, retrieval and mirror projection. Preserve source evidence and recover interrupted work on restart.
+- Include on-demand desktop and media tools and optional read-only workspace access.
 
 ## v0.4.0
 

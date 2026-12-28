@@ -4,7 +4,7 @@ Asryna is a Live2D AI companion for Windows. It holds streaming conversations, c
 
 Asryna, formerly known as Project Aisling, takes its new name with the v0.4.2 release. Existing profiles, conversations, permissions and vault links keep their original storage identifiers.
 
-**v0.4.2** · Windows Electron desktop app and browser development preview. See the [changelog](CHANGELOG.md).
+**v0.4.3** · Windows Electron desktop app and browser development preview. See the [changelog](CHANGELOG.md).
 
 See the [v0.4.0 Memory baseline verification](docs/release-v0.4.0.md) for the earlier Note v2 and Obsidian results, and `docs/research/` for v0.4.1 perception, latency, memory recall, and workspace verification records. Long-term model quality and installer distribution require separate validation.
 
