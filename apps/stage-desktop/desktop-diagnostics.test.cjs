@@ -84,7 +84,7 @@ function fixture(enabled = false, replyText = false, authorized = true) {
         createDesktopEvidence: options => require('./desktop-evidence.cjs').createDesktopEvidence({ ...options, now: () => Date.now() + timeOffset }),
       }
       if (name === './desktop-store.cjs') return { registerStorageIpc(_trusted, notify) { configSaved = notify },
-        configureMemoryLifecycle(){},readDesktopData:()=>({}),writeDesktopData(){},readStoredConfig: () => { configReads++; return { desktopAwareness: awareness } } }
+        configureMemoryLifecycle(){},migrateStoredConfig:()=>({migrated:false}),readDesktopData:()=>({}),writeDesktopData(){},readStoredConfig: () => { configReads++; return { desktopAwareness: awareness } } }
       if (name === './memory-authority.cjs') return { canStartNoteV2: () => true, readMigration: () => undefined }
       if (name === './note-formation.cjs') return { createNoteFormationService: () => ({ privacy: {}, recover: async () => {}, configureMirror: async () => {}, close: async () => {}, observationAuthorizationChanged() {}, resetObservation() {}, acceptObservation() {} }) }
       if (name === './desktop-judge.cjs') return { ...judgeModule, createTypeSafeJudge: () => judgeModule.createTypeSafeJudge({ fetchImpl: async (_url, options) => {
