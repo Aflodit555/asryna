@@ -439,6 +439,13 @@ function desktopBounds() {
   return { x: x + width - w - Math.min(24, Math.max(0, width - w)), y: y + height - h, width: w, height: h }
 }
 
+/** @param {import('electron').BaseWindow} desktop */
+function ensureDesktopTopmost(desktop) {
+  // Electron's floating level can inherit a non-topmost Windows taskbar's Z order.
+  if (process.platform === 'win32' && desktopAlwaysOnTop && !desktop.isAlwaysOnTop())
+    desktop.setAlwaysOnTop(true, 'normal')
+}
+
 function enterDesktopMode() {
   if (mode === 'desktop' || !mainWindow || !stageView) return
   desktopDisplayId = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id
@@ -473,6 +480,7 @@ function enterDesktopMode() {
   stageView.webContents.send('aisling:mode', mode)
   mainWindow.hide()
   desktop.show()
+  ensureDesktopTopmost(desktop)
   // ponytail: one cursor probe every 33 ms; use native hit testing if this becomes measurable.
   pointerTimer = setInterval(() => void pollDesktopPointer(), 33)
   void pollDesktopPointer()
@@ -537,7 +545,10 @@ const desktopText = (en, zh) => readStoredLanguage() === 'zh-CN' ? zh : en
 const trayMenu = () => Menu.buildFromTemplate([
   { label: desktopText('Always on top', '始终置顶'), type: 'checkbox', checked: desktopAlwaysOnTop, click: item => {
     desktopAlwaysOnTop = item.checked
-    desktopWindow?.setAlwaysOnTop(item.checked)
+    if (desktopWindow) {
+      desktopWindow.setAlwaysOnTop(item.checked)
+      ensureDesktopTopmost(desktopWindow)
+    }
   } },
   { label: desktopText('Show Asryna', '显示 Asryna'), type: 'checkbox', checked: mode === 'desktop', click: item => {
     if (item.checked) enterDesktopMode()

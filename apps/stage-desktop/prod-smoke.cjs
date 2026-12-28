@@ -3,6 +3,7 @@
 // bridge is present, and the file-backed storage bridge round-trips.
 const { app, BaseWindow, ipcMain, Menu, nativeImage, screen } = require('electron')
 const assert = require('node:assert/strict')
+const { once } = require('node:events')
 const { createHash, randomUUID } = require('node:crypto')
 const path = require('node:path')
 const os = require('node:os')
@@ -462,9 +463,21 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
   let cursor = outside
   screen.getCursorScreenPoint = () => cursor
 
+  function enterFloatingWindow() {
+    enterDesktopMode()
+    // A previous window can survive until the Stage paints. Follow the transferred view.
+    const floating = BaseWindow.getAllWindows().find(window =>
+      window !== win && window.contentView.children.some(view => view.webContents === contents))
+    assert.ok(floating, 'Desktop Mode must own the Stage view')
+    assert.equal(floating.isVisible(), true)
+    assert.equal(floating.isAlwaysOnTop(), true)
+    return floating
+  }
+
   // Route transitions need a visible renderer; the smoke starts with a hidden Stage window.
-  enterDesktopMode()
+  const initialClosed = once(enterFloatingWindow(), 'closed')
   returnToStage()
+  await initialClosed
   if (process.env.AISLING_HISTORY_SETTING_SMOKE === '1') {
     const awarenessSettings = await contents.executeJavaScript(`(async () => {
     const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
@@ -560,9 +573,7 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
   const contextId = await contents.executeJavaScript('window.__smokeContext = crypto.randomUUID()')
   for (let i = 0; i < 2; i++) {
     cursor = outside
-    enterDesktopMode()
-    const floatingWindow = BaseWindow.getAllWindows().find(window => window !== win)
-    assert.equal(floatingWindow?.isAlwaysOnTop(), true)
+    const floatingWindow = enterFloatingWindow()
     const { x, y } = floatingWindow.getContentBounds()
     const outsideFloatingWindow = { x: x - 1, y }
     cursor = outsideFloatingWindow
@@ -619,6 +630,7 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
       app.exit(0)
       return
     }
+    const closed = once(floatingWindow, 'closed')
     if (i === 0) {
       await new Promise(resolve => setTimeout(resolve, 300))
       writeFileSync(entryScreenshot, (await contents.capturePage()).toPNG())
@@ -687,18 +699,22 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
       menu.items[2].click()
     }
     else returnToStage()
+    await closed
     assert.equal(await contents.executeJavaScript('window.aislingDesktop.getMode()'), 'stage')
     assert.equal(win.contentView.children[0].webContents, contents)
   }
   // Session title, user message and one assistant reply all contain the prompt.
   assert.equal(await contents.executeJavaScript('(document.body.innerText.match(/desktop smoke/g) || []).length'), 3)
-  enterDesktopMode()
+  const backgroundClosed = once(enterFloatingWindow(), 'closed')
   returnToStage(true)
+  await backgroundClosed
   assert.equal(win.isMinimized(), true, 'hiding Asryna must leave Stage minimized in the background')
   assert.equal(await contents.executeJavaScript('window.aislingDesktop.getMode()'), 'stage')
   win.restore()
-  enterDesktopMode()
-  BaseWindow.getAllWindows().find(window => window !== win).close()
+  const reopened = enterFloatingWindow()
+  const reopenedClosed = once(reopened, 'closed')
+  reopened.close()
+  await reopenedClosed
   assert.equal(await contents.executeJavaScript('window.aislingDesktop.getMode()'), 'stage')
   writeFileSync(screenshot, (await contents.capturePage()).toPNG())
   // Exercise invoke and the sandboxed context bridge with a synthetic JPEG from Main.
