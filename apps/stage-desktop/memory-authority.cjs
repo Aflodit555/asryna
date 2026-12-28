@@ -69,7 +69,7 @@ function assertMemoryAuthority(profile, activate) {
 function workerConfig(resources, file, readOnly = false) {
   return async () => {
     const root = fs.realpathSync(resources)
-    const node = path.join(root, 'runtime', 'node.exe'), entry = path.join(root, 'worker.cjs')
+    const node = require('./memory-database/runtime-target.cjs').workerNode(root), entry = path.join(root, 'worker.cjs')
     check(fs.realpathSync(node) === node && fs.realpathSync(entry) === entry
       && fs.realpathSync(path.dirname(file)) === path.dirname(file), 'unsafe-migration-path')
     exists(file)
@@ -78,4 +78,4 @@ function workerConfig(resources, file, readOnly = false) {
 }
 
 module.exports = { stateName, dispositionName, migratedJournal, authority: profileMode, v1Path, databasePath, exists, readMigration,
-  workerConfig, canStartNoteV2, assertMemoryAuthority }
+  legacyFiles, unmarkedFiles, workerConfig, canStartNoteV2, assertMemoryAuthority }

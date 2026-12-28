@@ -8,10 +8,14 @@
     "dev": "node ../../scripts/dev-desktop.mjs",
     "test:smoke": "electron smoke.cjs",
     "test:smoke:prod": "electron prod-smoke.cjs",
-    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --resolveJsonModule --target ES2022 --module commonjs main.cjs desktop-app.cjs preload.cjs desktop-activity.cjs desktop-judge.cjs desktop-protocol.cjs desktop-store.cjs workspace-files.cjs memory-database/worker.cjs"
+    "typecheck": "tsc --allowJs --checkJs --noEmit --skipLibCheck --resolveJsonModule --target ES2022 --module commonjs main.cjs desktop-app.cjs desktop-profile.cjs desktop-resources.cjs preload.cjs desktop-activity.cjs desktop-visual.cjs desktop-judge.cjs desktop-protocol.cjs desktop-store.cjs workspace-files.cjs relay/alibaba-tts.cjs memory-database/worker.cjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.3"
   },
   "devDependencies": {
     "@types/node": "^22.10.2",
+    "@types/ws": "^8.18.1",
     "electron": "^44.4.3",
     "typescript": "^5.7.2"
   }

@@ -104,3 +104,35 @@ it('treats a resolved empty synthesis as a failure and can start actual playback
   expect(record.mock.calls.map(([event]) => event.type)).toEqual(['speech-start', 'speech-playback'])
   expect(speech.phase).toBe('idle')
 })
+
+it('aborts active speech and disposes streaming playback immediately when Speech is disabled or reconfigured', async () => {
+  const { settings, speech } = fixture()
+  const dispose = vi.fn()
+  let hooks!: StreamingPlaybackCallbacks
+  vi.mocked(createStreamingPlayback).mockImplementation((_descriptor, cb) => {
+    hooks = cb
+    return {
+      start: vi.fn(), enqueue: vi.fn(), complete: vi.fn(), dispose,
+      getAudioElement: () => undefined, phase: 'buffering' as const, startedAt: 1,
+    }
+  })
+  let activeSignal: AbortSignal | undefined
+  settings.activeSpeechProvider = {
+    id: 'stream',
+    synthesize: vi.fn(),
+    stream: {
+      descriptor: { kind: 'encoded', mimeType: 'audio/mpeg' },
+      stream: async (request) => { activeSignal = request.signal },
+    },
+  }
+  const run = speech.speak('正在播放的语音')
+  hooks.onPhase?.('playing')
+  expect(speech.speaking).toBe(true)
+
+  settings.activeSpeechProvider = undefined
+  await run
+  expect(activeSignal?.aborted).toBe(true)
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(speech.speaking).toBe(false)
+  expect(speech.phase).toBe('idle')
+})

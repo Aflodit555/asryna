@@ -216,11 +216,11 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
         await new Promise(resolve => setTimeout(resolve, 10))
       const toggle = document.querySelector('.settings-module input[role="switch"]')
       if (!toggle) throw new Error('Memory settings switch did not mount: ' + document.body.innerText.slice(0, 500))
-      const defaultOn = toggle.checked && stage.memoryRecallEnabled === true
+      const defaultOff = !toggle.checked && stage.memoryRecallEnabled === false
       const memorySwitch = label => [...document.querySelectorAll('.settings-module input[role="switch"]')]
         .find(input => input.closest('label')?.textContent.trim() === label)
-      const formationDefaultOff = ['Formation', 'Recall']
-        .every(label => memorySwitch(label)?.checked === false)
+      const noLegacySwitches = !memorySwitch('Formation') && !memorySwitch('Recall')
+        && !document.querySelector('.settings-module details.advanced-settings')
       async function setMemory(enabled) {
         toggle.checked = enabled
         toggle.dispatchEvent(new Event('change', { bubbles: true }))
@@ -231,41 +231,14 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
         }
         throw new Error('Memory consent did not persist')
       }
-      async function setFormation(enabled) {
-        if (!window.aislingDesktop.noteFormation) { await settings.setMemoryFormationEnabled(enabled); return }
-        for (let n = 0; n < 100 && !memorySwitch('Formation'); n++)
-          await new Promise(resolve => setTimeout(resolve, 10))
-        const formation = memorySwitch('Formation')
-        if (!formation) throw new Error('Formation switch did not expand')
-        formation.checked = enabled
-        formation.dispatchEvent(new Event('change', { bubbles: true }))
-        for (let n = 0; n < 100; n++) {
-          const config = JSON.parse(window.aislingDesktop.storage.getItem('aisling.config.v1') || '{}')
-          if (config.memory?.formationEnabled === enabled) return
-          await new Promise(resolve => setTimeout(resolve, 10))
-        }
-        throw new Error('Formation switch did not persist')
-      }
-      await setFormation(true)
-      const noteToggle = memorySwitch('Recall')
-      if (window.aislingDesktop.noteRecall && (!noteToggle || noteToggle.checked)) throw new Error('Note Recall must start off')
-      function enableNoteRecall() {
-        if (!window.aislingDesktop.noteRecall) return
-        const input = memorySwitch('Recall')
-        if (!input) throw new Error('Note Recall switch did not mount')
-        input.checked = true
-        input.dispatchEvent(new Event('change', { bubbles: true }))
-        if (JSON.parse(window.aislingDesktop.storage.getItem('aisling.config.v1') || '{}').memory?.noteRecallEnabled !== true)
-          throw new Error('Note Recall switch did not persist')
-      }
-      enableNoteRecall()
+      await setMemory(true)
       await setMemory(false)
       await new Promise(resolve => setTimeout(resolve, 0))
-      const collapsedWhenOff = !memorySwitch('Formation') && !memorySwitch('Recall')
-        && settings.config.memory.formationEnabled === false
-        && settings.config.memory.noteRecallEnabled !== true
+      const cleanWhenOff = !memorySwitch('Formation') && !memorySwitch('Recall')
+        && settings.config.memory.enabled === false
+        && !('formationEnabled' in settings.config.memory)
+        && !('noteRecallEnabled' in settings.config.memory)
       await setMemory(true)
-      const formationNotReenabled = settings.config.memory.formationEnabled === false
       const oldId = stage.activeSessionId
       reply = '萤桥发布：我猜它稳定了。'
       stage.send('萤桥发布：2026-03-01 是实验版。'); await settled()
@@ -300,7 +273,7 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
       const packed = evidence(requests.at(-1)), records = JSON.parse(packed.split('\n').at(-1))
       const scopes = new Set(records.map(record => record.sourceScope))
       const positions = records.map(record => record.position)
-      const report = { defaultOn, formationDefaultOff, collapsedWhenOff, formationNotReenabled,
+      const report = { defaultOff, noLegacySwitches, cleanWhenOff,
         autonomousIsolated, offIsolated, injected: !!packed,
         rolesSeparated: ['stored-user-report', 'stored-assistant-utterance', 'stored-autonomous-utterance'].every(scope => scopes.has(scope)),
         quotesIntact: stored.every(message => records.some(record => record.content === message.content)),
@@ -319,8 +292,7 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
       const contextBounded = requests.every(request => request.messages.reduce((n, message) => n + 8 + size(message.content || ''),
         request.tools?.length ? size(JSON.stringify(request.tools)) : 0) <= 14336)
       const deletionEffective = !evidence(requests.at(-1))
-      await setFormation(true)
-      enableNoteRecall()
+      await setMemory(true)
       return { ...report, followupAnchored, contextBounded, deletionEffective, calls: requests.length }
     })()`)
     for (const [key, value] of Object.entries(report)) if (key !== 'calls') assert.equal(value, true, key)
@@ -338,18 +310,18 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
             const switches = [...document.querySelectorAll('.settings-module input[role="switch"]')]
             const checked = label => switches.some(input => input.closest('label')?.textContent.trim() === label && input.checked)
             const restored = settings.config.memory.enabled && stage.memoryRecallEnabled && toggle?.checked === true
-              && settings.config.memory.formationEnabled
-              && settings.config.memory.noteRecallEnabled === true && checked('Formation') && checked('Recall')
+              && !('formationEnabled' in settings.config.memory)
+              && !('noteRecallEnabled' in settings.config.memory)
             if (toggle?.checked) {
               toggle.checked = false
               toggle.dispatchEvent(new Event('change', { bubbles: true }))
             }
             await new Promise(resolve => setTimeout(resolve, 0))
+            const persisted = JSON.parse(window.aislingDesktop.storage.getItem('aisling.config.v1')).memory
             return { restored, disabled: settings.config.memory.enabled === false && stage.memoryRecallEnabled === false
-              && settings.config.memory.formationEnabled === false
-              && JSON.parse(window.aislingDesktop.storage.getItem('aisling.config.v1')).memory.formationEnabled === false
-              && JSON.parse(window.aislingDesktop.storage.getItem('aisling.config.v1')).memory.enabled === false
-              && settings.config.memory.noteRecallEnabled !== true
+              && persisted.enabled === false
+              && !('formationEnabled' in persisted)
+              && !('noteRecallEnabled' in persisted)
               && ![...document.querySelectorAll('.settings-module input[role="switch"]')].some(input =>
                 ['Formation', 'Recall'].includes(input.closest('label')?.textContent.trim())),
               checked: toggle?.checked }
@@ -507,11 +479,13 @@ const timeout = setTimeout(() => { console.error('Desktop prod smoke timed out')
     toggle.click()
     const agreementRequired = dialog.open && dialog.querySelector('[type="submit"]').disabled
     dialog.querySelector('[type="button"]').click()
-    return { initiallyCollapsed, cooldownOnly: advanced.querySelectorAll('input').length === 1
-      && !!advanced.querySelector('[type="range"]'), agreementRequired, inactiveAfterDecline: !toggle.checked
+    return { initiallyCollapsed, workspaceOnly: advanced.querySelectorAll('input').length === 0
+      && !!advanced.querySelector('.workspace-row')
+      && Number(page.querySelector('[type="range"]')?.getAttribute('max')) === 180,
+      agreementRequired, inactiveAfterDecline: !toggle.checked
       && !(await window.aislingDesktop.readDesktopContext()).enabled }
   })()`)
-    assert.deepEqual(awarenessSettings, { initiallyCollapsed: true, cooldownOnly: true, agreementRequired: true, inactiveAfterDecline: true })
+    assert.deepEqual(awarenessSettings, { initiallyCollapsed: true, workspaceOnly: true, agreementRequired: true, inactiveAfterDecline: true })
     console.log(JSON.stringify({ desktopAwarenessSettings: 'passed', ...awarenessSettings }))
     clearTimeout(timeout)
     win.destroy()

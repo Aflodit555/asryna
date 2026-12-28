@@ -294,7 +294,7 @@ test('built production Stage autonomously commits and exposes the network using 
 test('relation rollback leaves no partial edge and the durable organizer recovers a committed lost reply', native, async () => {
   const f = fixture()
   const copied = path.join(f.profile, 'resources')
-  fs.cpSync(resources, copied, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(resources, copied, { disallowSymlinks: true })
   const rollback = path.join(f.profile, 'rollback-link')
   const lost = path.join(f.profile, 'lost-link-reply')
   const implementation = path.join(copied, 'note-v1.cjs')

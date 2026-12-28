@@ -10,9 +10,15 @@ const resourceFiles = ['worker.cjs', 'adapter.cjs', 'protocol.cjs', 'note-v1.cjs
 
 function assertPreparedWorkerSource(resources) {
   const pins = [['libssl-3-x64.dll','e028a7f4fc1e4e197dfae99f7df5e14f57fb7e0282d03e903521fc99c0c76d89'],['libcrypto-3-x64.dll','3b65cfd779e238a2947a0aa8911cc67aaef866977af6a69b4d39e7d587ebf262']]
-  if (pins.some(([file])=>existsSync(join(resources,'runtime',file)))) for (const [file,hash] of pins)
-    if (require('node:crypto').createHash('sha256').update(readFileSync(join(resources,'runtime',file))).digest('hex') !== hash)
-      throw new ProtocolError('stale-worker-resources','OpenSSL resource integrity failed')
+  const production = [
+    ['libssl-3-x64.dll', 'ec9442c92841cf16e1b880a1729bb8faad14f22b3c177e0bd433c565831a59d1'],
+    ['libcrypto-3-x64.dll', 'bff8bdddaafcc5c8ea1fde37034b7a25195e33c9ec9f6d546e7d45196d5250ed'],
+  ]
+  const digest = file => require('node:crypto').createHash('sha256').update(readFileSync(join(resources, 'runtime', file))).digest('hex')
+  if (pins.some(([file])=>existsSync(join(resources,'runtime',file)))) {
+    if (![pins, production].some(pair => pair.every(([file, hash]) => digest(file) === hash)))
+      throw new ProtocolError('stale-worker-resources', 'OpenSSL resource integrity failed')
+  }
   for (const file of resourceFiles) {
     const prepared = readFileSync(join(resources, file))
     if (!prepared.equals(readFileSync(join(__dirname, file))))
@@ -41,8 +47,18 @@ function withPreparedLocalWorker(entry, launch) {
 
 /** @param {{node: string, entry: string, file: string, startupMs?: number, readOnly?: boolean}} config */
 function startWorker({ node, entry, file, startupMs = 15000, readOnly = false }) {
-  if (!isAbsolute(node) || basename(node).toLowerCase() !== 'node.exe' || !isAbsolute(entry))
+  if (!isAbsolute(node) || basename(node).toLowerCase() !== require('./runtime-target.cjs').workerTarget().executable || !isAbsolute(entry))
     throw new Error('Expected absolute paths to independent node.exe and worker entry')
+  if (process.versions.electron && require('electron').app?.isPackaged) {
+    const root = join(process.resourcesPath, 'memory-database')
+    if (entry !== join(root, 'worker.cjs') || node !== require('./runtime-target.cjs').workerNode(root))
+      throw new ProtocolError('unexpected-runtime', 'Unexpected packaged Worker path')
+    const manifest = JSON.parse(readFileSync(join(__dirname, '..', 'worker-integrity.json'), 'utf8'))
+    for (const [file, checksum] of Object.entries(manifest)) {
+      if (require('node:crypto').createHash('sha256').update(readFileSync(join(root, file))).digest('hex') !== checksum)
+        throw new ProtocolError('stale-worker-resources', 'Packaged Worker integrity check failed: ' + file)
+    }
+  }
   const started = performance.now()
   const systemRoot = process.env.SystemRoot || 'C:\\Windows'
   const child = withPreparedLocalWorker(entry, () => spawn(node, ['--no-global-search-paths', entry, ...(readOnly ? ['--read-only'] : []), file], {
@@ -82,14 +98,15 @@ function startWorker({ node, entry, file, startupMs = 15000, readOnly = false })
       stop(new ProtocolError(readySeen ? 'worker-exit' : 'startup-exit', `Worker exited (${code ?? signal})`), false)
     closed.resolve({ code, signal })
   })
-  child.stderr.on('data', chunk => process.stderr.write(chunk))
+  // Drain the pipe without forwarding private paths or database error text.
+  child.stderr.resume()
 
   async function readReplies() {
     for await (const line of lines(child.stdout)) {
       const response = decode(line)
       if (response?.protocolVersion !== VERSION) throw new ProtocolError('protocol-version', 'Invalid worker protocol')
       if (response.event === 'ready' && !readySeen && response.pid === child.pid) {
-        if (response.node !== '24.12.0' || response.arch !== 'x64' || response.ladybug !== '0.22.1'
+        if (response.node !== '24.12.0' || response.arch !== require('./runtime-target.cjs').workerTarget().arch || response.ladybug !== '0.22.1'
           || typeof response.exe !== 'string' || response.exe.toLowerCase() !== node.toLowerCase())
           throw new ProtocolError('unexpected-runtime', 'Worker did not report the pinned Node and LadybugDB runtime')
         const expectedSchema = schemaForFile(file)
@@ -101,7 +118,8 @@ function startWorker({ node, entry, file, startupMs = 15000, readOnly = false })
         continue
       }
       if (response.event === 'startup-error' && !readySeen) {
-        stop(new ProtocolError('startup-error', response.error.message, response.error.code), false)
+        const { message, code, phase, reason } = response.error
+        stop(Object.assign(new ProtocolError('startup-error', message, code), { phase, reason }), false)
         continue
       }
       const job = pending.get(response.requestId)

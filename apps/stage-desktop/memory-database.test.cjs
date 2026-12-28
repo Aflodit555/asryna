@@ -33,7 +33,7 @@ test('default development Worker resources must match the checked-out Worker sou
   const checkout = folder()
   const source = join(checkout, 'apps', 'stage-desktop', 'memory-database')
   mkdirSync(source, { recursive: true })
-  for (const file of ['client.cjs', 'worker.cjs', 'adapter.cjs', 'protocol.cjs', 'note-v1.cjs', 'erasure.cjs', 'obsidian-mirror.cjs', 'package.json', 'package-lock.json'])
+  for (const file of ['client.cjs', 'runtime-target.cjs', 'worker.cjs', 'adapter.cjs', 'protocol.cjs', 'note-v1.cjs', 'erasure.cjs', 'obsidian-mirror.cjs', 'package.json', 'package-lock.json'])
     copyFileSync(join(__dirname, 'memory-database', file), join(source, file))
   const { startWorker: launch, localWorkerResources: prepared } = require(join(source, 'client.cjs'))
   mkdirSync(prepared, { recursive: true })
@@ -86,7 +86,11 @@ fixture('Ready, writer lock, close acknowledgement, reopening and startup timeou
   try {
     assert.equal((await primary.ready).ladybug, '0.22.1')
     const contender = startWorker({ node, entry, file })
-    await assert.rejects(contender.ready, /Could not set lock/)
+    await assert.rejects(contender.ready, {
+      code: 'startup-error', causeCode: 'database-error', phase: 'database-open',
+      ...(process.platform === 'win32' && { reason: 'database-locked' }),
+      message: /Could not set lock/,
+    })
     assert.deepEqual(await contender.close(), { code: 1, signal: null })
     const missing = startWorker({ node: join(directory, 'missing', 'node.exe'), entry, file })
     await assert.rejects(missing.ready, code('spawn-failed'))

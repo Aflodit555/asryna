@@ -4,6 +4,7 @@ import { t } from '../../i18n'
 import ConsentDialog from '../../components/settings/ConsentDialog.vue'
 import DesktopAwarenessForm from '../../components/settings/DesktopAwarenessForm.vue'
 import ModuleToggle from '../../components/settings/ModuleToggle.vue'
+import SettingsDossier from '../../components/settings/SettingsDossier.vue'
 import { useSettingsStore } from '../../stores/settings'
 import { useStageStore } from '../../stores/stage'
 
@@ -52,8 +53,7 @@ function toggle(enabled: boolean) {
 </script>
 
 <template>
-  <div class="settings-module awareness-page">
-    <h2 class="page-title">{{ t('Desktop Awareness') }}</h2>
+  <SettingsDossier code="06" title="Desktop Awareness" class="awareness-page">
     <ModuleToggle label="Enable desktop awareness" :enabled="settings.config.desktopAwareness.enabled"
       :disabled="!settings.loaded || settings.moduleBusy.desktopAwareness" :status="settings.moduleError.desktopAwareness" @change="toggle" />
     <DesktopAwarenessForm />
@@ -69,9 +69,9 @@ function toggle(enabled: boolean) {
       :status="settings.moduleError.desktopAwareness"
       @confirm="setEnabled(true, true)"
     />
-  </div>
+  </SettingsDossier>
 </template>
 
 <style scoped>
-.awareness-page { max-width: 33rem }
+.awareness-page { max-width: var(--settings-max-width) }
 </style>

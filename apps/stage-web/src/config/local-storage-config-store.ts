@@ -1,5 +1,6 @@
 import {
   createDefaultPlatformConfig,
+  inferAlibabaTtsTransport,
   type ConfigStore,
   type DesktopAwarenessConfig,
   type PlatformConfig,
@@ -7,6 +8,11 @@ import {
 
 import policy from '../../../stage-desktop/desktop-awareness-policy.json'
 import { observationGrant } from '../../../stage-desktop/observation-contract.mjs'
+import {
+  hasLegacyMemoryFields,
+  migrateMemoryEnabled,
+  normalizeDesktopCooldown,
+} from '../../../stage-desktop/memory-config-migration.mjs'
 import { desktopChatRecipient } from '../runtime/provider-factory'
 import type { PersistentStorage } from '../storage/desktop-storage'
 
@@ -21,20 +27,67 @@ export function hasDesktopConsent(awareness: DesktopAwarenessConfig, recipient: 
     && consent.recipient === (recipient ?? '')
 }
 
-export function desktopAwarenessConfig(awareness: DesktopAwarenessConfig, recipient: string | undefined): DesktopAwarenessConfig {
+export function desktopAwarenessConfig(
+  awareness: DesktopAwarenessConfig,
+  recipient: string | undefined,
+  options: { allowLegacyCooldown?: boolean } = {},
+): DesktopAwarenessConfig {
   const consent = hasDesktopConsent(awareness, recipient) ? awareness.consent : undefined
   return {
     enabled: !!consent && awareness.enabled === true,
-    cooldownSeconds: Number.isFinite(awareness.cooldownSeconds)
-      ? Math.max(10, Math.min(300, Math.round(awareness.cooldownSeconds / 5) * 5)) : 30,
+    cooldownSeconds: normalizeDesktopCooldown(awareness.cooldownSeconds, { allowLegacy: options.allowLegacyCooldown }),
     jevApiKey: typeof awareness.jevApiKey === 'string' ? awareness.jevApiKey : '',
     ...(consent && { consent: { agreed: true, version: consent.version, acceptedAt: consent.acceptedAt, recipient: consent.recipient } }),
   }
 }
 
-export function desktopAwarenessWithPolicy(awareness: DesktopAwarenessConfig, recipient: string | undefined): DesktopAwarenessConfig {
-  const config = desktopAwarenessConfig(awareness, recipient)
+export function desktopAwarenessWithPolicy(
+  awareness: DesktopAwarenessConfig,
+  recipient: string | undefined,
+  options: { allowLegacyCooldown?: boolean } = {},
+): DesktopAwarenessConfig {
+  const config = desktopAwarenessConfig(awareness, recipient, options)
   return config.consent ? { ...config, ...policy.defaults, desktopChatEnabled: !!recipient, desktopChatRecipient: recipient } : config
+}
+
+type RawMemoryConfig = Partial<PlatformConfig['memory']> & {
+  formationEnabled?: unknown
+  noteRecallEnabled?: unknown
+  organizationEnabled?: unknown
+}
+
+/**
+ * Authoritative normalization and legacy migration boundary for Memory config.
+ * Legacy sub-switches (`formationEnabled`, `noteRecallEnabled`, `organizationEnabled`)
+ * are converted once into the unified `enabled` flag without silently expanding
+ * prior permissions, and stripped before formal runtime use.
+ */
+export function normalizeMemoryConfig(
+  rawMemory: RawMemoryConfig | undefined,
+  defaults: PlatformConfig['memory'],
+  recipient: string | undefined,
+): PlatformConfig['memory'] {
+  const memoryEnabled = migrateMemoryEnabled(rawMemory, defaults.enabled)
+  const observation = observationGrant(rawMemory?.observation, recipient)
+  return {
+    enabled: memoryEnabled,
+    ...(observation && { observation }),
+    ...(rawMemory?.obsidianMirror && {
+      obsidianMirror: {
+        enabled: rawMemory.obsidianMirror.enabled === true,
+        vault: typeof rawMemory.obsidianMirror.vault === 'string' ? rawMemory.obsidianMirror.vault : '',
+      },
+    }),
+    ...(rawMemory?.embedding && {
+      embedding: {
+        ...(rawMemory.embedding.credentialSource === 'dedicated'
+          ? { credentialSource: 'dedicated' as const, apiKey: typeof rawMemory.embedding.apiKey === 'string' ? rawMemory.embedding.apiKey : '' }
+          : rawMemory.embedding.credentialSource === 'reuse' ? { credentialSource: 'reuse' as const } : {}),
+        ...(typeof rawMemory.embedding.endpoint === 'string' && { endpoint: rawMemory.embedding.endpoint }),
+        ...(typeof rawMemory.embedding.model === 'string' && { model: rawMemory.embedding.model }),
+      },
+    }),
+  }
 }
 
 /**
@@ -51,44 +104,37 @@ export function createLocalStorageConfigStore(storage: PersistentStorage = windo
       try {
         const raw = storage.getItem(KEY)
         if (raw) {
-          const parsed = JSON.parse(raw) as Partial<PlatformConfig>
+          const parsed = JSON.parse(raw) as Partial<PlatformConfig> & { memory?: RawMemoryConfig }
           const consciousness = { ...defaults.consciousness, ...parsed.consciousness, providerType: 'openai-compatible' as const }
           const desktopAwareness = desktopAwarenessConfig(
-            { ...defaults.desktopAwareness, ...parsed.desktopAwareness }, desktopChatRecipient(consciousness))
+            { ...defaults.desktopAwareness, ...parsed.desktopAwareness },
+            desktopChatRecipient(consciousness),
+            { allowLegacyCooldown: true },
+          )
           const storedSpeech = parsed.speech as Partial<PlatformConfig['speech']> | undefined
-          // v0.1.6 had only HTTP TTS and no transport field. Preserve that
-          // behavior for existing users while new configurations default to WS.
-          const migratedTransport = storedSpeech?.transport
-            ?? (storedSpeech?.endpoint?.startsWith('http://') || storedSpeech?.endpoint?.startsWith('https://') ? 'http' : defaults.speech.transport)
+          // Derive transport from the saved endpoint protocol when available,
+          // preserving legacy HTTP configs without a transport field.
+          const speechEndpoint = typeof storedSpeech?.endpoint === 'string' ? storedSpeech.endpoint : defaults.speech.endpoint
+          const migratedTransport = inferAlibabaTtsTransport(
+            speechEndpoint,
+            storedSpeech?.transport ?? defaults.speech.transport,
+          )
           const webSearch: PlatformConfig['webSearch'] = {
             providerType: parsed.webSearch?.providerType === 'none' ? 'none' : 'duckduckgo',
             enabled: parsed.webSearch?.enabled ?? parsed.webSearch?.providerType !== 'none',
           }
-          const memoryEnabled = parsed.memory?.enabled === undefined ? defaults.memory.enabled : parsed.memory.enabled === true
-          const observation = observationGrant(parsed.memory?.observation, desktopChatRecipient(consciousness))
+          const recipient = desktopChatRecipient(consciousness)
+          const memory = normalizeMemoryConfig(parsed.memory, defaults.memory, recipient)
           const config = {
             consciousness,
             desktopAwareness,
             speech: { ...defaults.speech, ...parsed.speech, enabled: storedSpeech?.enabled ?? (storedSpeech?.providerType !== undefined && storedSpeech.providerType !== 'none'), transport: migratedTransport },
-            vision: { ...defaults.vision, ...parsed.vision, enabled: parsed.vision?.enabled ?? (parsed.vision?.providerType !== undefined && parsed.vision.providerType !== 'none') },
+            vision: { ...defaults.vision, ...parsed.vision, enabled: parsed.vision?.enabled ?? (parsed.vision?.providerType !== undefined && parsed.vision?.providerType !== 'none') },
             webSearch,
-            memory: { enabled: memoryEnabled, formationEnabled: memoryEnabled && parsed.memory?.formationEnabled === true,
-              ...(observation && { observation }),
-              ...(parsed.memory?.obsidianMirror && { obsidianMirror: {
-                enabled: parsed.memory.obsidianMirror.enabled === true,
-                vault: typeof parsed.memory.obsidianMirror.vault === 'string' ? parsed.memory.obsidianMirror.vault : '',
-              } }),
-              ...(memoryEnabled && parsed.memory?.noteRecallEnabled === true ? { noteRecallEnabled: true } : {}),
-              ...(parsed.memory?.embedding && { embedding: {
-                ...(parsed.memory.embedding.credentialSource === 'dedicated' ? {credentialSource: 'dedicated' as const, apiKey: typeof parsed.memory.embedding.apiKey === 'string' ? parsed.memory.embedding.apiKey : ''}
-                  : parsed.memory.embedding.credentialSource === 'reuse' ? {credentialSource: 'reuse' as const} : {}),
-                ...(typeof parsed.memory.embedding.endpoint === 'string' && {endpoint: parsed.memory.embedding.endpoint}),
-                ...(typeof parsed.memory.embedding.model === 'string' && {model: parsed.memory.embedding.model}),
-              } }) },
+            memory,
           }
           if (Object.hasOwn(parsed, 'hearing')
-            || Object.hasOwn(parsed.memory ?? {}, 'organizationEnabled')
-            || (parsed.memory?.formationEnabled === true && !memoryEnabled)
+            || hasLegacyMemoryFields(parsed.memory)
             || parsed.speech?.enabled === undefined || parsed.vision?.enabled === undefined || parsed.webSearch?.enabled === undefined
             || parsed.consciousness?.providerType !== 'openai-compatible'
             || JSON.stringify(parsed.desktopAwareness) !== JSON.stringify(desktopAwareness)
@@ -111,7 +157,12 @@ export function createLocalStorageConfigStore(storage: PersistentStorage = windo
       }
     },
     async set(config) {
-      const stored = { ...config, desktopAwareness: desktopAwarenessConfig(config.desktopAwareness, desktopChatRecipient(config.consciousness)) }
+      const recipient = desktopChatRecipient(config.consciousness)
+      const stored = {
+        ...config,
+        desktopAwareness: desktopAwarenessConfig(config.desktopAwareness, recipient, { allowLegacyCooldown: true }),
+        memory: normalizeMemoryConfig(config.memory, createDefaultPlatformConfig().memory, recipient),
+      }
       if ((storage.setItem(KEY, JSON.stringify(stored)) as unknown) === false)
         throw new Error('Configuration storage write failed')
     },

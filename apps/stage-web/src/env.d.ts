@@ -27,6 +27,14 @@ interface Window {
       retry(id: string, attempt: number): Promise<string>
     }
     getMode(): Promise<'stage' | 'desktop'>
+    enterDesktopMode?(): void
+    windowControls?: {
+      getState(): Promise<{ maximized: boolean }>
+      minimize(): void
+      toggleMaximize(): void
+      close(): void
+      onStateChange(callback: (state: { maximized: boolean }) => void): () => void
+    }
     setLanguage?(language: 'en' | 'zh-CN'): void
     openDesktopMenu(): void
     resizeDesktop(width: number, height: number): void

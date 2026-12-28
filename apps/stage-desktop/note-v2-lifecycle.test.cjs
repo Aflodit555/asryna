@@ -356,7 +356,7 @@ test('runtime rolls back interrupted erasure, replays a lost erase reply, and se
   const c = session('race', '竞争验证一。', '竞争验证二。', '竞争验证三。')
   const f = fixture([a, b, c])
   const copied = path.join(f.profile, 'resources')
-  fs.cpSync(resources, copied, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(resources, copied, { disallowSymlinks: true })
   const entry = path.join(copied, 'worker.cjs')
   fs.renameSync(entry, path.join(copied, 'worker-real.cjs'))
   const fault = path.join(f.profile, 'fault')

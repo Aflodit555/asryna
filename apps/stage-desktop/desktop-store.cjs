@@ -2,6 +2,7 @@ const { app, ipcMain } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { observationKey } = require('./observation-contract.mjs')
+const { hasLegacyMemoryFields, migrateMemoryEnabled } = require('./memory-config-migration.mjs')
 const configKey = 'aisling.config.v1'
 
 /**
@@ -69,7 +70,16 @@ function readStoredConfig(data = readStore()) {
     return null
   try {
     const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : null
+    if (!parsed || typeof parsed !== 'object')
+      return null
+    if (hasLegacyMemoryFields(parsed.memory)) {
+      const memory = { ...parsed.memory, enabled: migrateMemoryEnabled(parsed.memory, false) }
+      delete memory.formationEnabled
+      delete memory.noteRecallEnabled
+      delete memory.organizationEnabled
+      return { ...parsed, memory }
+    }
+    return parsed
   }
   catch {
     return null
@@ -80,6 +90,38 @@ function updateStoredConfig(update) {
   const data = readStore(true)
   const next = update(readStoredConfig(data))
   if (next) writeDesktopData({ ...data, [configKey]: JSON.stringify(next) })
+}
+
+/**
+ * Durably migrates legacy Memory sub-switches in `aisling-store.json` on disk
+ * so clean persistence does not depend on renderer mount or manual user saves.
+ */
+function migrateStoredConfig() {
+  let data
+  try {
+    data = readStore(true)
+  }
+  catch {
+    return false
+  }
+  const raw = data[configKey]
+  if (typeof raw !== 'string')
+    return false
+  let parsed
+  try {
+    parsed = JSON.parse(raw)
+  }
+  catch {
+    return false
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !hasLegacyMemoryFields(parsed.memory))
+    return false
+  const memory = { ...parsed.memory, enabled: migrateMemoryEnabled(parsed.memory, false) }
+  delete memory.formationEnabled
+  delete memory.noteRecallEnabled
+  delete memory.organizationEnabled
+  writeDesktopData({ ...data, [configKey]: JSON.stringify({ ...parsed, memory }) })
+  return true
 }
 
 function readStoredLanguage() {
@@ -136,4 +178,4 @@ function registerStorageIpc(trusted, onConfigSaved = () => {}, mergeConfig = (_p
 
 }
 
-module.exports = { CHANNELS, registerStorageIpc, readStoredConfig, updateStoredConfig, readStoredLanguage, readDesktopData, writeDesktopData,configureMemoryLifecycle }
+module.exports = { CHANNELS, registerStorageIpc, readStoredConfig, updateStoredConfig, migrateStoredConfig, readStoredLanguage, readDesktopData, writeDesktopData,configureMemoryLifecycle }

@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useSettingsStore } from './settings'
 
 afterEach(() => vi.unstubAllGlobals())
-it('persists mirror path and toggle, restores them, and leaves Formation and Recall off', async () => {
+it('persists mirror path and toggle, restores them, and leaves Memory off', async () => {
   const data = new Map<string,string>()
   const configure = vi.fn(async () => ({running:true,error:''}))
   let fail = false
@@ -15,8 +15,7 @@ it('persists mirror path and toggle, restores them, and leaves Formation and Rec
   const settings = useSettingsStore(); await settings.load()
   await settings.saveObsidianMirror({enabled:true,vault:' D:\\Vault with spaces '})
   expect(configure).toHaveBeenCalledOnce()
-  expect(settings.config.memory.formationEnabled).toBe(false)
-  expect(settings.config.memory.noteRecallEnabled).not.toBe(true)
+  expect(settings.config.memory.enabled).toBe(false)
   setActivePinia(createPinia())
   const restored = useSettingsStore(); await restored.load()
   expect(restored.config.memory.obsidianMirror).toEqual({enabled:true,vault:'D:\\Vault with spaces'})

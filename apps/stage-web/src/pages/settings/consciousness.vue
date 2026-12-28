@@ -1,13 +1,10 @@
 <script setup lang="ts">
-import { t } from '../../i18n'
 import ConsciousnessForm from '../../components/settings/ConsciousnessForm.vue'
+import SettingsDossier from '../../components/settings/SettingsDossier.vue'
 </script>
 
 <template>
-  <div class="settings-module">
-    <h2 class="page-title">{{ t('Consciousness') }}</h2>
-    <p class="page-sub">{{ t('Choose which model service Asryna uses to think and reply.') }}</p>
-
+  <SettingsDossier code="01" title="Consciousness">
     <ConsciousnessForm />
-  </div>
+  </SettingsDossier>
 </template>

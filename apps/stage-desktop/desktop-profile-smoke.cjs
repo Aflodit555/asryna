@@ -36,6 +36,22 @@ fs.mkdirSync(path.join(vault, '.obsidian'), { recursive: true })
 if (mode === 'brand') {
   store.readStoredConfig = originalConfig
 } else mirror.mirrorConfig = () => ({ enabled: true, vault })
+const profileModule = require('./desktop-profile.cjs'), originalConfigureProfile = profileModule.configureDefaultProfile
+profileModule.configureDefaultProfile = (...args) => {
+  try {
+    return originalConfigureProfile(...args)
+  } catch (error) {
+    if (mode === 'lock' && error.message === 'The Asryna Profile is already in use by another instance.') {
+      console.log('p2-smoke:lock-blocked')
+    } else if (mode === 'invalid' && /unified|initialized|corrupt|database|formation-jobs|erase-journal|authority/i.test(error.message)) {
+      console.log('p2-smoke:invalid-blocked')
+    } else {
+      failed = true; console.error(error); process.exitCode = 1
+    }
+    clearTimeout(timeout)
+    throw error
+  }
+}
 const desktop = require('./desktop-app.cjs'), start = desktop.startDesktop
 desktop.startDesktop = async options => {
   let service
@@ -48,7 +64,9 @@ desktop.startDesktop = async options => {
     const win = await start({ ...options, show: false, noteV2: { resources, onService: value => { service = value } } })
     assert(!['lock', 'invalid'].includes(mode), 'Invalid/second instance unexpectedly opened')
     assert.equal(app.getPath('userData'), expected)
-    assert.equal(app.getPath('sessionData'), expected)
+    assert.notEqual(app.getPath('sessionData'), expected)
+    assert(!app.getPath('sessionData').startsWith(expected + path.sep))
+    assert(!app.getPath('logs').startsWith(expected + path.sep))
     assert(service)
     const web = win.contentView.children[0].webContents
     const result = await web.executeJavaScript(`(async () => {
@@ -86,7 +104,9 @@ desktop.startDesktop = async options => {
     return win
   } catch (error) {
     if (mode === 'lock' && error.message === 'The Asryna Profile is already in use by another instance.') console.log('p2-smoke:lock-blocked')
-    else if (mode === 'invalid' && /unified|database|formation-jobs|erase-journal|authority/i.test(error.message)) console.log('p2-smoke:invalid-blocked')
+    else if (mode === 'invalid' && error.phase === 'database-open' && error.code === 'startup-error'
+      && error.causeCode === 'database-error' && error.message === 'memory-recovery-failed')
+      console.log('p2-smoke:invalid-blocked')
     else { failed = true; console.error(error); process.exitCode = 1 }
     clearTimeout(timeout)
     throw error

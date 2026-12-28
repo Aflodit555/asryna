@@ -4,7 +4,7 @@ import { useSettingsStore } from './settings'
 
 afterEach(() => vi.unstubAllGlobals())
 
-it('keeps retired settings out of Note-only profiles and separates Formation from Recall consent', async () => {
+it('keeps retired sub-switches out of unified Note-only Memory profiles', async () => {
   const saved = new Map<string, string>()
   vi.stubGlobal('window', { localStorage: {
     getItem: (key: string) => saved.get(key) ?? null,
@@ -13,14 +13,14 @@ it('keeps retired settings out of Note-only profiles and separates Formation fro
   setActivePinia(createPinia())
   const settings = useSettingsStore()
   await settings.load()
+  expect(settings.config.memory).toEqual({ enabled: false })
   expect('organizationEnabled' in settings.config.memory).toBe(false)
-  await settings.setMemoryFormationEnabled(true)
-  await settings.setNoteRecallEnabled(true)
-  await settings.setMemoryFormationEnabled(false)
-  expect(settings.config.memory).toEqual({ enabled: true, formationEnabled: false, noteRecallEnabled: true })
-  await settings.setMemoryFormationEnabled(true)
-  await settings.setNoteRecallEnabled(false)
-  expect(settings.config.memory).toEqual({ enabled: true, formationEnabled: true })
+  expect('formationEnabled' in settings.config.memory).toBe(false)
+  expect('noteRecallEnabled' in settings.config.memory).toBe(false)
+  await settings.setMemoryEnabled(true)
+  expect(settings.config.memory).toEqual({ enabled: true })
+  await settings.setMemoryEnabled(false)
+  expect(settings.config.memory).toEqual({ enabled: false })
 })
 
 it('persists module switches and removes disabled providers from new calls', async () => {
@@ -55,50 +55,48 @@ it('persists module switches and removes disabled providers from new calls', asy
   expect(JSON.parse(data.get('aisling.config.v1')!).speech.enabled).toBe(false)
 })
 
-it('defaults Memory on and persists opt-out across restarts without replacing the chat provider', async () => {
+it('defaults Memory off and persists enable/disable across restarts without replacing the chat provider', async () => {
   const data = new Map<string, string>()
   vi.stubGlobal('window', { localStorage: { getItem: (key: string) => data.get(key) ?? null,
     setItem: (key: string, value: string) => { data.set(key, value) } } })
   setActivePinia(createPinia())
   const settings = useSettingsStore(); await settings.load()
-  expect(settings.config.memory).toEqual({ enabled: true, formationEnabled: false })
+  expect(settings.config.memory).toEqual({ enabled: false })
   const provider = { id: 'unchanged', complete: vi.fn(async () => ({ text: '' })) }
   settings.activeChatProvider = provider
   await settings.setMemoryEnabled(true)
   expect(settings.activeChatProvider).toBe(provider)
   setActivePinia(createPinia())
   const restarted = useSettingsStore(); await restarted.load()
-  expect(restarted.config.memory.enabled).toBe(true)
+  expect(restarted.config.memory).toEqual({ enabled: true })
   await restarted.setMemoryEnabled(false)
   setActivePinia(createPinia())
   const disabled = useSettingsStore(); await disabled.load()
-  expect(disabled.config.memory.enabled).toBe(false)
+  expect(disabled.config.memory).toEqual({ enabled: false })
+  expect(JSON.parse(data.get('aisling.config.v1')!).memory).toEqual({ enabled: false })
   expect(provider.complete).not.toHaveBeenCalled()
 })
 
-it('persists both switches and requires a new Formation opt-in after Memory is turned off', async () => {
+it('clamps newly edited Desktop Awareness cooldown to 10-180s while preserving untouched legacy >180s values', async () => {
   const data = new Map<string, string>()
-  vi.stubGlobal('window', { localStorage: { getItem: (key: string) => data.get(key) ?? null,
-    setItem: (key: string, value: string) => { data.set(key, value) } } })
+  data.set('aisling.config.v1', JSON.stringify({
+    desktopAwareness: { enabled: false, cooldownSeconds: 240, jevApiKey: '' },
+  }))
+  vi.stubGlobal('window', { localStorage: {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value) },
+  } })
   setActivePinia(createPinia())
   const settings = useSettingsStore(); await settings.load()
-  expect(settings.config.memory.formationEnabled).not.toBe(true)
-  await settings.setMemoryFormationEnabled(true)
-  setActivePinia(createPinia())
-  const enabled = useSettingsStore(); await enabled.load()
-  expect(enabled.config.memory).toEqual({ enabled: true, formationEnabled: true })
-  const provider = { id: 'unchanged', complete: vi.fn(async () => ({ text: '' })) }
-  enabled.activeChatProvider = provider
-  await enabled.setMemoryEnabled(false)
-  expect(enabled.activeChatProvider).toBe(provider)
-  expect(enabled.config.memory).toEqual({ enabled: false, formationEnabled: false })
-  expect(JSON.parse(data.get('aisling.config.v1')!).memory).toEqual({ enabled: false, formationEnabled: false })
-  await enabled.setMemoryFormationEnabled(true)
-  expect(enabled.config.memory.formationEnabled).toBe(false)
-  setActivePinia(createPinia())
-  const restarted = useSettingsStore(); await restarted.load()
-  expect(restarted.config.memory).toEqual({ enabled: false, formationEnabled: false })
-  await restarted.setMemoryEnabled(true)
-  expect(restarted.config.memory).toEqual({ enabled: true, formationEnabled: true })
-  expect(provider.complete).not.toHaveBeenCalled()
+  expect(settings.config.desktopAwareness.cooldownSeconds).toBe(240)
+
+  // Editing another field preserves the untouched legacy cooldown without silently changing frequency.
+  await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, jevApiKey: 'sk-test' })
+  expect(settings.config.desktopAwareness.cooldownSeconds).toBe(240)
+
+  // Adjusting cooldown clamps to the new [10, 180] range.
+  await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, cooldownSeconds: 260 })
+  expect(settings.config.desktopAwareness.cooldownSeconds).toBe(180)
+  await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, cooldownSeconds: 5 })
+  expect(settings.config.desktopAwareness.cooldownSeconds).toBe(10)
 })

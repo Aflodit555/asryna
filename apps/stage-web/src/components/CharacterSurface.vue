@@ -154,16 +154,14 @@ defineExpose({ interact })
       <p v-if="rendererState === 'loading'" class="renderer-state">{{ t('Loading character…') }}</p>
     </div>
     <h2 v-if="!desktop" class="name">{{ name }}</h2>
-    <p v-if="!desktop" class="status">
+    <p v-if="!desktop && (looking || searching || speaking || active)" class="status">
       {{ looking
         ? `${name} ${t('is looking…')}`
         : searching
           ? `${name} ${t('is searching…')}`
           : speaking
             ? `${name} ${t('is speaking…')}`
-            : active
-              ? `${name} ${t('is thinking…')}`
-              : `${name} ${t('is here.')}` }}
+            : `${name} ${t('is thinking…')}` }}
     </p>
     <p v-if="rendererState === 'error' && !desktop" class="renderer-error" :title="rendererError">
       {{ t('Live2D unavailable · using fallback') }}

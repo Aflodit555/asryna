@@ -498,6 +498,14 @@ public static class AislingWindowCapture {
         }
     }
 
+    [MTAThread]
+    public static int Main(string[] args) {
+        uint parent;
+        if (args.Length != 1 || !UInt32.TryParse(args[0], out parent) || parent == 0) return 2;
+        Run(parent);
+        return 0;
+    }
+
     public static void Run(uint ownPid) {
         SetThreadDpiAwarenessContext(new IntPtr(-4));
         TrackLifetimes(ownPid);

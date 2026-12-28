@@ -5,6 +5,7 @@ import {
   createOpenAICompatibleVisionProvider,
   createDuckDuckGoLiteWebSearchProvider,
   createWebSearchTool,
+  inferAlibabaTtsTransport,
   validateAlibabaTtsEndpoint,
   type ChatProvider,
   type ConsciousnessConfig,
@@ -129,7 +130,8 @@ export function speechConfigurationIssue(config: SpeechConfig): string {
   if (!config.apiKey.trim()) return 'Please enter an API key.'
   if (!config.voice.trim()) return 'Please enter a voice.'
   if (!config.model.trim()) return 'Please enter a model.'
-  return validateAlibabaTtsEndpoint(config.endpoint, config.transport) ? 'Check the endpoint.' : ''
+  const transport = inferAlibabaTtsTransport(config.endpoint, config.transport)
+  return validateAlibabaTtsEndpoint(config.endpoint, transport) ? 'Check the endpoint.' : ''
 }
 
 export function visionConfigurationIssue(config: VisionConfig): string {
@@ -150,7 +152,7 @@ export function buildSpeechProvider(config: SpeechConfig): SpeechProvider | unde
       model: config.model,
       voice: config.voice,
       endpoint: config.endpoint,
-      transport: config.transport,
+      transport: inferAlibabaTtsTransport(config.endpoint, config.transport),
     })
   }
 

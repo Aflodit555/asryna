@@ -304,7 +304,7 @@ test('target transactions roll back and a lost successful ADD reply reuses the m
   const record = row('first', a.messages[0].content, [ref(a)])
   const f = fixture([a], [record], [batch(record)])
   const worker = path.join(f.profile, 'faulty-worker')
-  fs.cpSync(f.resources, worker, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(f.resources, worker, { disallowSymlinks: true })
   const entry = path.join(worker, 'worker.cjs'), control = path.join(f.profile, 'fault')
   fs.renameSync(entry, path.join(worker, 'worker-real.cjs'))
   fs.writeFileSync(entry, [
@@ -365,10 +365,10 @@ async function desktopProfiles() {
     version: 1, id: randomUUID(), digest: 'a'.repeat(64), total: 1, done: 0, phase: 'migrating',
   }))
   for (const profile of [f.profile, fresh, unmarked, blocked]) fs.writeFileSync(path.join(profile, '.migration-fixture'), 'aisling-p4-synthetic\n')
-  f.writeData({ ...f.readData(), 'aisling.config.v1': JSON.stringify({ memory: { enabled: true, noteRecallEnabled: true } }) })
+  f.writeData({ ...f.readData(), 'aisling.config.v1': JSON.stringify({ memory: { enabled: true } }) })
   const v2=fixture([s],records,records.map(record=>batch(record,{sessionId:s.id,units:1,attempts:1})))
   fs.writeFileSync(path.join(v2.profile,'.migration-fixture'),'aisling-p4-synthetic\n')
-  v2.writeData({...v2.readData(),'aisling.config.v1':JSON.stringify({memory:{enabled:true,noteRecallEnabled:true}}),'aisling.language.v1':'zh-CN'})
+  v2.writeData({...v2.readData(),'aisling.config.v1':JSON.stringify({memory:{enabled:true}}),'aisling.language.v1':'zh-CN'})
   const offline=migration(v2);assert.equal((await offline.preflight()).canMigrate,true);await offline.execute()
   return [['legacy',f.profile],['v2',v2.profile],['fresh',fresh],['unmarked',unmarked],['blocked',blocked]]
 }

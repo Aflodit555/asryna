@@ -49,9 +49,9 @@ async function until(predicate, description) {
       ...(phase === 'associative' && { embeddingConfig: () => ({modelId:'mock/embedding',model:'mock',apiKey:'synthetic',endpoint:'https://mock.invalid'}),
         embeddingRequest: async (_config,texts,type) => { embeddingCalls.push(type); return texts.map(()=>[1,...Array(1023).fill(0)]) } }) } : { resources } })
   const web = win.contentView.children[0].webContents
-  // Hidden windows can suspend animation frames; drive only this fixture's route transitions with timers.
+  // Hidden windows can suspend animation frames and report document.hidden=true; drive only this fixture's UI transitions as visible.
   await web.insertCSS('* { animation-duration: 0s !important; transition-duration: 0s !important; }')
-  await web.executeJavaScript('window.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 16); window.cancelAnimationFrame = clearTimeout; void 0')
+  await web.executeJavaScript("Object.defineProperty(document, 'hidden', { get: () => false, configurable: true }); window.requestAnimationFrame = callback => setTimeout(() => callback(performance.now()), 16); window.cancelAnimationFrame = clearTimeout; void 0")
   if (dev) web.on('console-message', details => {
     if (details.level === 'error') console.error(details.message)
   })
@@ -71,7 +71,7 @@ async function until(predicate, description) {
         }
         throw new Error('Observation authorization UI did not reach the expected state')
       }
-      const row = () => [...document.querySelectorAll('.settings-module > .module-toggle')]
+      const row = () => [...document.querySelectorAll('.settings-module .module-toggle')]
         .find(node => node.textContent?.includes('Observation memory'))
       const toggle = () => row()?.querySelector('input[type="checkbox"]')
       const dialogEl = () => document.querySelector('dialog.consent-dialog[open]')
@@ -99,7 +99,6 @@ async function until(predicate, description) {
         await settings.acceptDesktopAwarenessConsent(settings.chatRecipient)
         await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, enabled: true })
         await settings.setMemoryEnabled(true)
-        await settings.setMemoryFormationEnabled(true)
         const configKey = 'aisling.config.v1'
         const stale = JSON.parse(bridge.storage.getItem(configKey))
         const forged = { ...stale, memory: { ...stale.memory, observation: { version: 2, recipient: settings.chatRecipient,
@@ -113,10 +112,10 @@ async function until(predicate, description) {
         await $router.push({ name: 'settings-memory' })
         await wait(() => toggle()?.checked === true)
         expect((await bridge.observationMemory.status()).state, 'enabled')
-        await settings.setMemoryFormationEnabled(false)
+        await settings.setMemoryEnabled(false)
         await wait(() => toggle()?.checked === false)
         expect((await bridge.observationMemory.status()).state, 'prerequisites')
-        await settings.setMemoryFormationEnabled(true)
+        await settings.setMemoryEnabled(true)
         await wait(() => toggle()?.checked === true)
         expect((await bridge.observationMemory.status()).state, 'enabled')
         const route = { ...settings.config.consciousness }
@@ -174,8 +173,6 @@ async function until(predicate, description) {
         await new Promise(resolve => setTimeout(resolve, 10))
       }
       await settings.setMemoryEnabled(true)
-      await settings.setMemoryFormationEnabled(true)
-      await settings.setNoteRecallEnabled(true)
       let calls = 0, semanticCalls = 0, lastChat
       const semantic = window.semanticMemoryFixture === true
       const associative = window.associativeMemoryFixture === true
@@ -257,14 +254,16 @@ async function until(predicate, description) {
     if (phase === 'associative') await web.executeJavaScript('(' + (async function () {
       const vm=document.querySelector('#app').__vue_app__.config.globalProperties
       await vm.$router.push({name:'settings-memory'})
-      for(let i=0;i<400&&!document.querySelector('#embedding-title');i++) await new Promise(r=>setTimeout(r,10))
-      const form=document.querySelector('#embedding-title')?.parentElement.querySelector('form')
+      for(let i=0;i<400&&!document.querySelector('.memory-page form.form input[type="url"]');i++) await new Promise(r=>setTimeout(r,10))
+      const form=document.querySelector('.memory-page form.form')
       if(!form)throw new Error('Embedding form absent')
-      const model=form.querySelector('input');model.value='qwen3.7-text-embedding';model.dispatchEvent(new Event('input',{bubbles:true}))
+      const model=form.querySelector('input[type="text"]');model.value='qwen3.7-text-embedding';model.dispatchEvent(new Event('input',{bubbles:true}))
       const endpoint=form.querySelector('input[type="url"]');endpoint.value='https://dashscope.aliyuncs.com';endpoint.dispatchEvent(new Event('input',{bubbles:true}))
-      await Promise.resolve();form.querySelector('button[type="submit"]').click()
+      const submit=form.querySelector('button[type="submit"]')
+      for(let i=0;i<100&&submit?.disabled;i++) await new Promise(r=>setTimeout(r,10))
+      submit.click()
       for(let i=0;i<400;i++){const config=JSON.parse(window.aislingDesktop.storage.getItem('aisling.config.v1'))
-        if(config.memory.embedding?.credentialSource==='reuse'&&config.memory.embedding.model==='qwen3.7-text-embedding')return
+        if(config.memory.embedding?.credentialSource==='reuse'&&config.memory.embedding.model==='qwen3.7-text-embedding'&&config.memory.embedding.endpoint==='https://dashscope.aliyuncs.com')return
         await new Promise(r=>setTimeout(r,10))}
       throw new Error('Embedding UI save did not persist')
     }).toString() + ')()')
@@ -290,8 +289,6 @@ async function until(predicate, description) {
       return stage && settings?.loaded
     }, 'Stage was not ready')
     await settings.setMemoryEnabled(true)
-    await settings.setMemoryFormationEnabled(true)
-    await settings.setNoteRecallEnabled(true)
     let mode = 'old', calls = 0, release, lastChat
     const draft = (e, content, kind = 'fact', subject = 'S1') => ({
       content, kind, basis: 'direct', subject, eventTime: null, tags: ['手碟'], sources: [{ label: e.label, quote: e.content }],
@@ -368,15 +365,12 @@ async function until(predicate, description) {
       },
       async enable() {
         await settings.setMemoryEnabled(true)
-        await settings.setMemoryFormationEnabled(true)
-        await settings.setNoteRecallEnabled(true)
       },
       review() { return window.aislingDesktop.noteReview.list() },
       decide(key, approve) { return window.aislingDesktop.noteReview.decide(key, approve) },
       snapshot() { return window.aislingDesktop.noteRecall.snapshot() },
-      toggleRecall(enabled) { return settings.setNoteRecallEnabled(enabled) },
+      toggleRecall(enabled) { return settings.setMemoryEnabled(enabled) },
       async recallTurn() {
-        await settings.setMemoryFormationEnabled(false)
         stage.newConversation()
         await this.send(['手碟练习的共同模式是什么？'])
         return lastChat
@@ -388,7 +382,7 @@ async function until(predicate, description) {
       async openMemory() {
         const vm = document.querySelector('#app').__vue_app__.config.globalProperties
         await vm.$router.push({ name: 'settings-memory' })
-        await wait(() => ['Memory', '记忆'].includes(document.querySelector('.settings-module > h2')?.textContent.trim()), 'Memory page did not mount')
+        await wait(() => ['Memory', '记忆'].includes((document.querySelector('.settings-module h2 .dossier-tab-name') ?? document.querySelector('.settings-module > h2'))?.textContent.trim()), 'Memory page did not mount')
       },
       async language(value) {
         const router = document.querySelector('#app').__vue_app__.config.globalProperties.$router
@@ -420,15 +414,15 @@ async function until(predicate, description) {
     const capture = async (name, language, theme) => {
       await invoke('language', language)
       await js('document.documentElement.dataset.theme = '+JSON.stringify(theme))
-      await waitUi("[...document.querySelectorAll('.settings-module > .module-toggle')].length === 3")
-      const dimensions = await js(`({ rows:[...document.querySelectorAll('.settings-module > .module-toggle')].map(row=>({
+      await waitUi("[...document.querySelectorAll('.settings-module .dossier-content > .module-toggle, .settings-module .dossier-content > .form > .module-toggle')].length === 3")
+      const dimensions = await js(`({ rows:[...document.querySelectorAll('.settings-module .dossier-content > .module-toggle, .settings-module .dossier-content > .form > .module-toggle')].map(row=>({
         height:row.getBoundingClientRect().height, right:row.querySelector('input[type=checkbox]').getBoundingClientRect().right })),
         background:getComputedStyle(document.body).backgroundColor, recovery:!!document.querySelector('.formation-recovery'),
         diagnostic:!!document.querySelector('.formation-status, .task-counts'),
         title:document.querySelector('#review-title')?.textContent, items:document.querySelectorAll('[data-review-key]').length })`)
-      assert(dimensions.rows.every(row=>Math.abs(row.height-42)<.1))
+      assert(dimensions.rows.every(row=>row.height >= 42 && row.height <= 45))
       assert(dimensions.rows.every(row=>Math.abs(row.right-dimensions.rows[0].right)<1))
-      assert.equal(dimensions.background,theme==='light'?'rgb(244, 236, 216)':'rgb(15, 15, 26)')
+      assert.equal(dimensions.background,theme==='light'?'rgb(243, 239, 230)':'rgb(20, 22, 26)')
       assert.equal(dimensions.diagnostic,false)
       renderings.push({name,language,theme,...dimensions})
       return dimensions

@@ -74,7 +74,6 @@ async function setup({ memory = false, history = false, desktop = false }: {
       id: 'synthetic-note', version: 1, createdAt: 1, status: 'active', kind: 'fact', basis: 'direct',
       subject: 'profile-user', eventTime: null, content: oldNote,
     }, grounds: { evidence: [evidence] } }] })
-    await settings.setNoteRecallEnabled(true)
   }
   const active = store.create()
   if (history) {
@@ -84,7 +83,7 @@ async function setup({ memory = false, history = false, desktop = false }: {
   store.setActiveId(active.id)
   await settings.saveConsciousness({ ...settings.config.consciousness, baseUrl: 'https://mock.invalid/v1', apiKey: 'synthetic', model: 'mock' })
   if (desktop) await settings.acceptDesktopAwarenessConsent(settings.chatRecipient)
-  await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, cooldownSeconds: 300 })
+  await settings.saveDesktopAwareness({ ...settings.config.desktopAwareness, cooldownSeconds: 180 })
   settings.activeChatProvider = createOpenAICompatibleProvider({ baseUrl: 'https://mock.invalid/v1', apiKey: 'synthetic', model: 'mock',
     fetchImpl: async (_url, init) => {
       const body = JSON.parse(String(init?.body)) as Wire; requests.push(body)

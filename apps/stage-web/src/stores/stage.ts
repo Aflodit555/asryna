@@ -109,7 +109,7 @@ export const useStageStore = defineStore('stage', () => {
   const userBusy = () => sending.value || visionProcessing.value
   const memoryRecallDiagnostic = shallowRef<{ sessionIds: string[]; rankedSessionIds: string[]; packingOmittedSessionIds: string[];
     records: number; sources: RecallSource[] }>()
-  const noteRecallDesired = computed(() => settings.loaded && memoryRecallEnabled.value && settings.config.memory.noteRecallEnabled === true)
+  const noteRecallDesired = computed(() => settings.loaded && memoryRecallEnabled.value)
   let noteEpoch = 0
   let usedNoteEvidence = false
   const markNoteUsed = () => { usedNoteEvidence = true }
@@ -137,7 +137,7 @@ export const useStageStore = defineStore('stage', () => {
     else noteFormation?.wake()
   }, { flush: 'sync' })
   if (noteFormation) {
-    watch(() => settings.loaded && settings.config.memory.enabled && settings.config.memory.formationEnabled === true
+    watch(() => settings.loaded && settings.config.memory.enabled
       ? settings.activeChatProvider : undefined,
       provider => noteFormation.setProvider(provider), { immediate: true, flush: 'sync' })
     onScopeDispose(() => noteFormation.setProvider(undefined))

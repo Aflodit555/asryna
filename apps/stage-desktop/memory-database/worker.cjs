@@ -7,11 +7,26 @@ const { openLadybug } = require('./adapter.cjs')
 const readOnly = process.argv[2] === '--read-only'
 const dbFile = process.argv[readOnly ? 3 : 2]
 let ready = false
+let startupPhase = 'worker-runtime'
 process.stdout.on('error', () => { /* The write callback handles broken pipes. */ })
 const detail = error => ({
   code: typeof error?.code === 'string' ? error.code : 'database-error',
   message: String(error?.message ?? error).slice(0, 1500),
 })
+
+function startupDetail(error) {
+  const failure = detail(error)
+  const result = { ...failure, phase: startupPhase }
+  if (startupPhase === 'database-open') {
+    // LadybugDB 0.22.1 exposes the Windows lock violation only in its IO message.
+    const lock = `IO exception: Could not set lock on file : ${dbFile} (Error: 33)`
+    if (process.platform === 'win32' && failure.message.split(/\r?\n/, 1)[0] === lock)
+      return { ...result, reason: 'database-locked' }
+    if (['Note database schema mismatch', 'Incomplete unified Note database'].includes(failure.message))
+      return { ...result, reason: 'database-schema' }
+  }
+  return result
+}
 
 async function send(message) {
   const line = encode({ protocolVersion: VERSION, ...message })
@@ -39,6 +54,7 @@ async function run() {
   assert.equal(ladybug, '0.22.1')
   const existingOnly = schema === 'note-v2-runtime' && existsSync(join(dirname(dirname(dbFile)), UNIFIED_PROFILE_FILE))
   assert(!existingOnly || lstatSync(dbFile, { throwIfNoEntry: false })?.size > 0, 'Missing unified Note database')
+  startupPhase = 'database-open'
   const store = openLadybug(api, dbFile, schema, readOnly, existingOnly)
   let closed = false
   let highestId = 0
@@ -119,13 +135,12 @@ async function run() {
     await stopMirror()
     if (!closed) {
       try { await store.close() }
-      catch (error) { console.error('cleanup:', error) }
+      catch { console.error('Worker cleanup failed') }
     }
   }
 }
 
 run().catch(async error => {
-  console.error(error)
   process.exitCode = 1
-  if (!ready) await send({ event: 'startup-error', error: detail(error) }).catch(() => {})
+  if (!ready) await send({ event: 'startup-error', error: startupDetail(error) }).catch(() => {})
 })

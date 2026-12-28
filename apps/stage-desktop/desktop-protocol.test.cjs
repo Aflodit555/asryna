@@ -11,9 +11,9 @@ function fixture({ fetchImpl = async () => { throw new Error('Unexpected upstrea
     fetch: fetchImpl, __dirname, module: { exports: {} }, require: name => {
       if (name === 'electron') return { protocol: { handle: (_scheme, next) => { handler = next } },
         net: { fetch: async () => { assetRequests++; return new Response('<html>Stage shell</html>') } } }
-      if (name === '../stage-web/relay/alibaba-tts.cjs') {
+      if (name === './relay/alibaba-tts.cjs') {
         const relay = { ...context, module: { exports: {} }, require: dependency => dependency === 'ws' ? WebSocketImpl : require(dependency) }
-        vm.runInNewContext(readFileSync(path.join(__dirname, '../stage-web/relay/alibaba-tts.cjs'), 'utf8'), relay)
+        vm.runInNewContext(readFileSync(path.join(__dirname, 'relay/alibaba-tts.cjs'), 'utf8'), relay)
         return relay.module.exports
       }
       return require(name)

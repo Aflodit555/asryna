@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { spawnSync } = require('node:child_process')
-const { mkdirSync, mkdtempSync, cpSync, copyFileSync, realpathSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
+const { mkdirSync, mkdtempSync, copyFileSync, realpathSync, existsSync, readFileSync, writeFileSync } = require('node:fs')
 const { join, resolve } = require('node:path')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { startWorker } = require('./memory-database/client.cjs')
@@ -139,7 +139,7 @@ fixture('Note v1 receipt survives reply loss, writer lock rejection and forced W
 fixture('Electron 44.4.3 Main to real Note v1 Worker, including reopen in a new Main', async (_, directory) => {
   const electron = require('electron')
   const isolatedResources = join(directory, 'resources')
-  cpSync(resources, isolatedResources, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(resources, isolatedResources, { disallowSymlinks: true })
   for (const name of ['base-profile', 'note-profile']) mkdirSync(join(directory, name))
   const legacy = join(directory, 'base-profile', 'aisling-reflections.v1.json')
   writeFileSync(legacy, 'fictional base profile, untouched')

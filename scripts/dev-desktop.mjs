@@ -21,6 +21,7 @@ const STAGE_DESKTOP_DIR = join(ROOT, 'apps', 'stage-desktop')
 const DEFAULT_STAGE_URL = 'http://localhost:5174'
 const READY_TIMEOUT_MS = 60_000
 const PROD = process.argv.includes('--prod')
+const USER_PROFILE = process.argv.includes('--user-profile')
 
 const stageWebRequire = createRequire(pathToFileURL(join(STAGE_WEB_DIR, 'package.json')))
 const stageDesktopRequire = createRequire(pathToFileURL(join(STAGE_DESKTOP_DIR, 'package.json')))
@@ -112,10 +113,11 @@ function launchElectron(extraEnv = {}) {
   const head = process.env.AISLING_DESKTOP_DIAGNOSTICS === '1'
     ? spawnSync('git', ['-C', ROOT, 'rev-parse', 'HEAD'], { encoding: 'utf8', windowsHide: true }).stdout?.trim()
     : undefined
+  const scopeEnv = USER_PROFILE && !process.env.AISLING_PROFILE_SCOPE ? { AISLING_PROFILE_SCOPE: 'user' } : {}
   const electron = spawn(electronBin, [STAGE_DESKTOP_DIR], {
     cwd: STAGE_DESKTOP_DIR,
     stdio: 'inherit',
-    env: { ...process.env, ...extraEnv, AISLING_WORKSPACE_HEAD: head ?? '' },
+    env: { ...process.env, ...scopeEnv, ...extraEnv, AISLING_WORKSPACE_HEAD: head ?? '' },
   })
   children.push(electron)
   electron.on('error', (error) => {
@@ -184,6 +186,7 @@ process.on('SIGTERM', () => {
 })
 
 try {
+  if (process.platform === 'win32' && process.arch === 'x64') (await import('./prepare-desktop-native.mjs')).prepareCapture()
   if (PROD)
     runProd()
   else

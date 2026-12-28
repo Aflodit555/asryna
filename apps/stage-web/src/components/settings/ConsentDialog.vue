@@ -75,17 +75,18 @@ defineExpose({ open, close })
 <style scoped>
 .consent-dialog {
   width: min(35rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); box-sizing: border-box;
-  padding: 1.5rem; border: 1px solid var(--rule); border-radius: .8rem; background: var(--bg); color: var(--fg);
+  padding: var(--space-6); border: var(--border-solid); border-radius: var(--radius-md);
+  background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-hard-md);
 }
-.consent-dialog::backdrop { background: rgb(0 0 0 / .55) }
-.consent-dialog h2 { margin: 0 0 .55rem; font-family: var(--display); font-size: 1.35rem }
-.consent-dialog p { margin: 0; color: var(--muted); font-size: .875rem; line-height: 1.5 }
+.consent-dialog::backdrop { background: var(--color-dialog-backdrop, rgb(24 22 20 / .58)) }
+.consent-dialog h2 { margin: 0 0 .55rem; font-family: var(--font-display); font-size: 1.35rem }
+.consent-dialog p { margin: 0; color: var(--color-ink-muted); font-size: .875rem; line-height: 1.5 }
 .agreement-topics { display: grid; gap: .75rem; list-style: none; padding: 0; margin: 1.1rem 0 }
 .agreement-topics li { display: grid; grid-template-columns: 1.1rem 1fr; gap: .55rem }
 .agreement-topics strong { font-size: .9rem }
-.topic-icon { color: var(--link); text-align: center }
-.agreement-check { display: flex; gap: .55rem; align-items: baseline; font-size: .875rem; padding-block: .8rem; border-top: 1px solid var(--rule) }
-.agreement-check input { accent-color: var(--link) }
-.agreement-status { margin: .25rem 0 .4rem; color: var(--danger); font-size: .85rem }
+.topic-icon { color: var(--color-accent); text-align: center }
+.agreement-check { display: flex; gap: .55rem; align-items: baseline; font-size: .875rem; padding-block: .8rem; border-top: var(--border-soft) }
+.agreement-check input { accent-color: var(--color-accent) }
+.agreement-status { margin: .25rem 0 .4rem; color: var(--color-danger); font-size: .85rem }
 .agreement-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .4rem }
 </style>

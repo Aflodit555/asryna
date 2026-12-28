@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { language, setLanguage, t, type Language } from '../../i18n'
+import SettingsDossier from '../../components/settings/SettingsDossier.vue'
 import SettingsSelect from '../../components/settings/SettingsSelect.vue'
 import { ref } from 'vue'
 const error = ref('')
@@ -10,8 +11,7 @@ function changeLanguage(next: string) {
 </script>
 
 <template>
-  <div class="settings-module">
-    <h2 class="page-title">{{ t('General') }}</h2>
+  <SettingsDossier code="00" title="General" accent="pop">
     <div class="form">
       <div class="field">
         <span class="label">{{ t('Language') }}</span>
@@ -19,5 +19,5 @@ function changeLanguage(next: string) {
       </div>
     </div>
     <p v-if="error" class="error" role="status">{{ t(error) }}</p>
-  </div>
+  </SettingsDossier>
 </template>

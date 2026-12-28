@@ -38,7 +38,7 @@ function attachMemoryDatabase(app, diagnostic, noteV1 = false) {
       ? path.join(process.resourcesPath, 'memory-database')
       : process.env.AISLING_MEMORY_DB_P0_RESOURCES || localWorkerResources
     if (!path.isAbsolute(resources)) throw new Error('P0 resources must use an absolute directory')
-    const node = path.join(resources, 'runtime', 'node.exe')
+    const node = require('./runtime-target.cjs').workerNode(resources)
     const entry = path.join(resources, 'worker.cjs')
     await Promise.all([fs.promises.access(node), fs.promises.access(entry)])
     const directory = path.join(profile, noteV1 ? 'memory-note-v1' : 'memory-db-p0')

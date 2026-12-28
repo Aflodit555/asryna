@@ -8,7 +8,7 @@ fs.mkdirSync(root, { recursive: true })
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const fresh = () => fs.realpathSync(fs.mkdtempSync(path.join(root, 'profile-')))
 const write = (dir, name, value) => { fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true }); fs.writeFileSync(path.join(dir, name), typeof value === 'string' ? value : JSON.stringify(value)) }
-const config = { memory: { enabled: true, formationEnabled: false, noteRecallEnabled: true, obsidianMirror: { enabled: false, vault: '' } } }
+const config = { memory: { enabled: true, obsidianMirror: { enabled: false, vault: '' } } }
 const session = { id: 'synthetic', messages: [{ role: 'user', content: '合成测试：我喜欢蓝色。' }] }
 function setup() {
   const dir = fresh(), source = path.join(dir, 'dev'), legacy = path.join(dir, 'old'), target = legacy + '-note-v2', run = path.join(dir, 'backup-run')
@@ -31,18 +31,28 @@ test('normal aliases share Main and mode-independent selection; explicit isolati
   assert.equal(pkg.scripts.start, 'pnpm dev:desktop')
   assert.equal(pkg.scripts['dev:desktop'], 'node scripts/dev-desktop.mjs')
   assert.equal(pkg.scripts['start:desktop'], 'node scripts/dev-desktop.mjs --prod')
-  const base = fresh(), target = base + '-note-v2'; fs.mkdirSync(target)
+  const args = setup(), plan = transfer.backup(args); certify(plan); transfer.publish(plan)
+  const base = args.legacy, target = args.target
   const saved = process.env.AISLING_DEV_PROFILE; delete process.env.AISLING_DEV_PROFILE
   try {
     for (const _mode of ['start', 'dev:desktop', 'start:desktop']) {
       const paths = { userData: base }, app = { getPath: name => paths[name], setPath: (name, value) => { paths[name] = value } }
-      assert.equal(configureDefaultProfile(app), true)
-      assert.equal(paths.userData, target); assert.equal(paths.sessionData, target)
+      const context = configureDefaultProfile(app)
+      assert.equal(context.requireUnifiedProfile, true)
+      assert.equal(context.status, 'unified')
+      assert.equal(paths.userData, target)
+      assert.notEqual(paths.sessionData, target)
+      assert(!paths.sessionData.startsWith(target + path.sep))
+      assert(!paths.logs.startsWith(target + path.sep))
     }
     const isolated = fresh(); process.env.AISLING_DEV_PROFILE = isolated
     const paths = { userData: base }
-    assert.equal(configureDefaultProfile({ getPath: name => paths[name], setPath: (name, value) => { paths[name] = value } }), false)
+    const isolatedContext = configureDefaultProfile({ getPath: name => paths[name], setPath: (name, value) => { paths[name] = value } })
+    assert.equal(isolatedContext.requireUnifiedProfile, false)
+    assert.equal(isolatedContext.scope, 'explicit')
+    assert.equal(isolatedContext.status, 'initializing')
     assert.equal(paths.userData, isolated)
+    assert.notEqual(paths.sessionData, isolated)
     write(isolated, maintenanceFile, { kind: 'synthetic maintenance' })
     assert.throws(() => configureDefaultProfile({ getPath: () => base, setPath() {} }), /memory-maintenance-active/)
     fs.unlinkSync(path.join(isolated, maintenanceFile))
@@ -183,7 +193,7 @@ test('native graph and P1 history survive; archived Reflection participates in s
   const savedConfig = {
     consciousness: { providerType: 'openai-compatible', baseUrl: 'https://example.invalid/v1', model: 'fixture' },
     desktopAwareness: { enabled: false, consent: { agreed: true, version: 1, acceptedAt: 1000, recipient } },
-    memory: { ...config.memory, formationEnabled: true, obsidianMirror: { enabled: true, vault },
+    memory: { ...config.memory, obsidianMirror: { enabled: true, vault },
       observation: { version: 2, recipient, id: randomUUID() } },
   }
   const data = JSON.parse(fs.readFileSync(path.join(args.target, 'aisling-store.json')))

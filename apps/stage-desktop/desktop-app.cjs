@@ -3,12 +3,14 @@ const path = require('node:path')
 const fs = require('node:fs')
 const { formationFailure } = require('./note-formation-errors.mjs')
 const { randomUUID } = require('node:crypto')
-const ICON_PATH = path.join(__dirname, 'assets', 'desktop-mode.png')
-const WINDOWS_ICON_PATH = path.join(__dirname, 'assets', 'desktop-mode.ico')
+const { resolveDesktopResources } = require('./desktop-resources.cjs')
+const { memoryStartupError } = require('./startup-diagnostics.cjs')
+const currentDesktopResources = () => resolveDesktopResources({ isPackaged: Boolean(app?.isPackaged) })
 const { createDesktopObserver } = require('./desktop-activity.cjs')
 const { createDesktopVisual } = require('./desktop-visual.cjs')
 const { createDesktopEvidence } = require('./desktop-evidence.cjs')
 const { observationGrant } = require('./observation-contract.mjs')
+const { normalizeDesktopCooldown } = require('./memory-config-migration.mjs')
 const desktopPolicy = require('./desktop-awareness-policy.json')
 const { createTypeSafeJudge, normalizeConversation } = require('./desktop-judge.cjs')
 const {
@@ -17,7 +19,7 @@ const {
   registerStageScheme,
   registerStageProtocol,
 } = require('./desktop-protocol.cjs')
-const { registerStorageIpc, readStoredConfig, updateStoredConfig, readStoredLanguage, readDesktopData,
+const { registerStorageIpc, readStoredConfig, updateStoredConfig, migrateStoredConfig, readStoredLanguage, readDesktopData,
   writeDesktopData,configureMemoryLifecycle } = require('./desktop-store.cjs')
 
 // Must run before app.whenReady(): this makes `aisling://` a standard, secure
@@ -26,15 +28,28 @@ registerStageScheme()
 
 const DEFAULT_STAGE_URL = 'http://localhost:5174'
 const DEV_STAGE_ORIGINS = new Set([DEFAULT_STAGE_URL, 'http://127.0.0.1:5174'])
-const desktopObserver = createDesktopObserver({ onStatus: observerStatusChanged, diagnostic: writeDesktopDiagnostic })
-const desktopVisual = createDesktopVisual()
+const desktopObserver = createDesktopObserver({
+  executable: () => currentDesktopResources().kernelExecutable,
+  onStatus: observerStatusChanged,
+  diagnostic: writeDesktopDiagnostic,
+})
+const desktopVisual = createDesktopVisual({
+  executable: () => currentDesktopResources().windowCaptureExecutable,
+})
 const desktopEvidence = createDesktopEvidence({ windows: desktopVisual, observer: desktopObserver,
   config: () => ({ desktopAwareness: readDesktopAwarenessPolicy() }) })
 const semanticJudge = createTypeSafeJudge()
 /** @type {{ id:string, sender:number, controller:AbortController, epoch:number }|undefined} */
 let attentionRequest
 const desktopDiagnosticsEnabled = process.env.AISLING_DESKTOP_DIAGNOSTICS === '1'
-const desktopDiagnosticFile = path.join(__dirname, '..', '..', '.local', 'desktop-awareness-diagnostics.jsonl')
+function resolveDesktopDiagnosticFile() {
+  let logsDir
+  try { logsDir = app.getPath('logs') } catch { /* synthetic app stubs may omit logs */ }
+  if (typeof logsDir !== 'string' || !logsDir) {
+    logsDir = path.join(app.getPath('userData'), 'logs')
+  }
+  return path.join(logsDir, 'desktop-awareness-diagnostics.jsonl')
+}
 const desktopDiagnosticSession = desktopDiagnosticsEnabled ? randomUUID() : undefined
 /** @type {import('node:fs').WriteStream | undefined} */
 let desktopDiagnosticStream
@@ -172,13 +187,14 @@ function writeDesktopDiagnostic(record, identity = undefined) {
     const line = JSON.stringify({ ...safe, at: Number.isFinite(record.at) ? record.at : Date.now(), sessionId: desktopDiagnosticSession })
     if (line.length > 16000) return
     if (!desktopDiagnosticStream) {
-      fs.mkdirSync(path.dirname(desktopDiagnosticFile), { recursive: true })
-      desktopDiagnosticStream = fs.createWriteStream(desktopDiagnosticFile, { flags: 'a' })
+      const diagnosticFile = resolveDesktopDiagnosticFile()
+      fs.mkdirSync(path.dirname(diagnosticFile), { recursive: true })
+      desktopDiagnosticStream = fs.createWriteStream(diagnosticFile, { flags: 'a' })
       desktopDiagnosticStream.on('error', () => {
         desktopDiagnosticFailed = true
         console.warn('[desktop-awareness] diagnostic file unavailable; diagnostic logging stopped.')
       })
-      console.log(`[desktop-awareness] diagnostics: ${desktopDiagnosticFile}`)
+      console.log(`[desktop-awareness] diagnostics: ${diagnosticFile}`)
       desktopDiagnosticStream.write(`${JSON.stringify({ at: Date.now(), type: 'diagnostics-started', sessionId: desktopDiagnosticSession,
         schema: 'desktop-runtime-v2' })}\n`)
     }
@@ -206,8 +222,8 @@ function resolveJevApiKey() {
   return process.env.TYPESAFE_API_KEY || ''
 }
 
-// Matches the renderer's paper/ink --bg so the window does not flash before the Stage paints.
-const stageBackground = () => nativeTheme.shouldUseDarkColors ? '#0F0F1A' : '#F4ECD8'
+// Matches the renderer's paper/ink --color-bg so the window does not flash before the Stage paints.
+const stageBackground = () => nativeTheme.shouldUseDarkColors ? '#14161A' : '#F3EFE6'
 
 /** @type {import('electron').BaseWindow | undefined} */
 let mainWindow
@@ -384,6 +400,10 @@ function registerAppDiagnostics(diagnostics, deferQuit) {
   if (appEventsRegistered)
     return
   appEventsRegistered = true
+  app.on('second-instance', () => {
+    if (mode === 'desktop') returnToStage()
+    else showStage()
+  })
   app.on('child-process-gone', (_event, details) => {
     diagnostic(diagnostics, `child-process-gone: type=${details.type} reason=${details.reason} exitCode=${details.exitCode}`)
   })
@@ -462,28 +482,55 @@ function enterDesktopMode() {
 function showStage() {
   if (!mainWindow || mainWindow.isDestroyed()) return
   if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.setOpacity?.(1)
   mainWindow.show()
   mainWindow.focus()
   stageView?.webContents.focus()
+}
+
+function waitForStagePaint(contents, timeoutMs = 150) {
+  if (!contents || contents.isDestroyed()) return Promise.resolve()
+  return Promise.race([
+    contents.executeJavaScript(
+      'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))',
+      false,
+    ).catch(() => undefined),
+    new Promise(resolve => setTimeout(resolve, timeoutMs)),
+  ])
 }
 
 function returnToStage(background = false) {
   if (mode !== 'desktop' || !mainWindow || mainWindow.isDestroyed() || !stageView) return
   switching = true
   stopDesktopPointer()
-  if (desktopWindow && !desktopWindow.isDestroyed())
-    desktopWindow.contentView.removeChildView(stageView)
+  const desktop = desktopWindow
+  desktopWindow = undefined
+  desktopDisplayId = undefined
+  if (desktop && !desktop.isDestroyed())
+    desktop.contentView.removeChildView(stageView)
   mainWindow.contentView.addChildView(stageView)
   stageView.setBackgroundColor(stageBackground())
   resizeView(mainWindow)
   mode = 'stage'
   stageView.webContents.send('aisling:mode', mode)
-  if (background) mainWindow.minimize()
-  else showStage()
-  desktopWindow?.destroy()
-  desktopWindow = undefined
-  desktopDisplayId = undefined
-  switching = false
+  if (background) {
+    mainWindow.minimize()
+    if (desktop && !desktop.isDestroyed()) desktop.destroy()
+    switching = false
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.setOpacity?.(0)
+  mainWindow.show()
+  void waitForStagePaint(stageView.webContents).finally(() => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setOpacity?.(1)
+      mainWindow.focus()
+      stageView?.webContents.focus()
+    }
+    if (desktop && !desktop.isDestroyed()) desktop.destroy()
+    switching = false
+  })
 }
 
 const desktopText = (en, zh) => readStoredLanguage() === 'zh-CN' ? zh : en
@@ -507,15 +554,13 @@ function openDesktopMenu() {
 }
 
 function refreshWindowMenu() {
-  mainWindow?.setMenu(Menu.buildFromTemplate([
-    { label: desktopText('File', '文件'), submenu: [
-      { label: desktopText('Desktop Mode', '桌面模式'), icon: nativeImage.createFromPath(ICON_PATH).resize({ width: 16, height: 16 }), click: enterDesktopMode },
-      { type: 'separator' }, { label: desktopText('Quit', '退出'), role: 'quit' },
-    ] },
-    { label: desktopText('Edit', '编辑'), role: 'editMenu' },
-    { label: desktopText('View', '视图'), role: 'viewMenu' },
-    { label: desktopText('Window', '窗口'), role: 'windowMenu' },
-  ]))
+  // Keep the native menu bar hidden so the unified renderer titlebar owns the top edge.
+  mainWindow?.setMenu(null)
+}
+
+function emitWindowState() {
+  if (!mainWindow || mainWindow.isDestroyed() || !stageView || stageView.webContents.isDestroyed()) return
+  stageView.webContents.send('aisling:window-state', { maximized: mainWindow.isMaximized() })
 }
 
 function stopEvidence() {
@@ -553,14 +598,15 @@ function stopDesktopAwareness() {
 
 function readDesktopAwarenessPolicy(config = readStoredConfig()) {
   const { desktopAwareness: awareness, consciousness: route } = /** @type {any} */ (config ?? {})
-  const disabled = { enabled: false, cooldownSeconds: awareness?.cooldownSeconds, desktopChatEnabled: false, desktopChatRecipient: '' }
+  const cooldownSeconds = normalizeDesktopCooldown(awareness?.cooldownSeconds, { allowLegacy: true })
+  const disabled = { enabled: false, cooldownSeconds, desktopChatEnabled: false, desktopChatRecipient: '' }
   const consent = awareness?.consent
   if (consent?.agreed !== true || consent.version !== desktopPolicy.version
     || !Number.isSafeInteger(consent.acceptedAt) || consent.acceptedAt <= 0 || consent.acceptedAt > Date.now()) return disabled
   const recipient = desktopChatRecipient(route)
   if (consent.recipient !== recipient) return disabled
   return { ...desktopPolicy.defaults, enabled: awareness.enabled === true, jevApiKey: awareness.jevApiKey,
-    cooldownSeconds: awareness.cooldownSeconds, desktopChatEnabled: !!recipient, desktopChatRecipient: recipient }
+    cooldownSeconds, desktopChatEnabled: !!recipient, desktopChatRecipient: recipient }
 }
 
 function desktopChatRecipient(route) {
@@ -579,7 +625,7 @@ function observationAuthorization(config) {
   const policy = readDesktopAwarenessPolicy(config)
   const recipient = desktopChatRecipient(consciousness)
   const grant = observationGrant(memory?.observation, policy.desktopChatRecipient)
-  const canAuthorize = !!noteFormation && memory?.enabled === true && memory.formationEnabled === true
+  const canAuthorize = !!noteFormation && memory?.enabled === true
     && policy.enabled && !!policy.desktopChatRecipient && consciousness?.providerType === 'openai-compatible'
     && typeof consciousness.apiKey === 'string' && !!consciousness.apiKey.trim()
   const routeChanged = memory?.observationRouteChanged === true
@@ -594,6 +640,9 @@ function observationAuthorization(config) {
 function preserveObservationAuthorization(previous, next) {
   if (!next || typeof next !== 'object' || Array.isArray(next)) throw new Error('invalid-configuration')
   const memory = { ...next.memory }
+  delete memory.formationEnabled
+  delete memory.noteRecallEnabled
+  delete memory.organizationEnabled
   delete memory.observation
   delete memory.observationRouteChanged
   const stored = previous?.memory?.observation
@@ -615,23 +664,29 @@ async function createWindow(options = {}) {
   if (stageUrl.startsWith('aisling:'))
     registerStageProtocol()
   const preloadPath = path.join(__dirname, 'preload.cjs')
+  const runtimeResources = currentDesktopResources()
 
   diagnostic(diagnostics, 'creating Stage window')
   diagnostic(diagnostics, `preload: ${preloadPath}`)
   mainWindow = new BaseWindow({
     show,
     width: 1120,
-    height: 760,
+    height: 720,
     minWidth: 720,
     minHeight: 560,
     center: true,
     title: `Asryna v${app.getVersion()}`,
-    icon: process.platform === 'win32' ? WINDOWS_ICON_PATH : ICON_PATH,
+    titleBarStyle: 'hidden',
+    autoHideMenuBar: true,
+    icon: process.platform === 'win32' ? runtimeResources.windowsIconPath : runtimeResources.iconPngPath,
     backgroundColor: stageBackground(),
   })
   const window = mainWindow
   if (process.platform === 'win32')
-    window.setAppDetails({ appId: 'com.aisling.desktop', appIconPath: WINDOWS_ICON_PATH })
+    window.setAppDetails({
+      appId: 'com.aisling.desktop',
+      ...(runtimeResources.shellWindowsIconPath ? { appIconPath: runtimeResources.shellWindowsIconPath } : {}),
+    })
   stageView = new WebContentsView({ webPreferences: {
     preload: preloadPath, contextIsolation: true, nodeIntegration: false,
     sandbox: true, backgroundThrottling: false,
@@ -642,8 +697,21 @@ async function createWindow(options = {}) {
   resizeView(window)
   window.on('resize', () => resizeView(window))
   window.on('restore', () => resizeView(window))
+  window.on('maximize', () => { resizeView(window); emitWindowState() })
+  window.on('unmaximize', () => { resizeView(window); emitWindowState() })
   refreshWindowMenu()
   const contents = stageView.webContents
+  contents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    const mod = process.platform === 'darwin' ? input.meta : input.control
+    if (input.key === 'F12' || (mod && input.shift && input.key.toLowerCase() === 'i')) {
+      event.preventDefault()
+      contents.toggleDevTools()
+    } else if (!app.isPackaged && (input.key === 'F5' || (mod && !input.shift && input.key.toLowerCase() === 'r'))) {
+      event.preventDefault()
+      contents.reload()
+    }
+  })
   diagnostic(diagnostics, 'Stage window created')
   contents.on('did-start-navigation', details => {
     if (details.isMainFrame && !details.isSameDocument) stopDesktopAwareness()
@@ -752,16 +820,19 @@ function revokeNoteDocument() {
 /** @param {{ show?: boolean, diagnostics?: boolean, stageUrl?: string,
  * onMemoryDatabase?: (store: import('./memory-database/store').MemoryDatabaseStore | undefined, ready: Promise<void> | undefined) => void,
  * memoryDatabaseDiagnostic?: (event: string, detail: any) => void,
+ * startupDiagnostic?: ReturnType<typeof import('./startup-diagnostics.cjs').createStartupDiagnostics>,
  * noteOnlyForNewProfiles?: boolean, requireUnifiedProfile?: boolean,
+ * profileContext?: ReturnType<typeof import('./desktop-profile.cjs').configureDefaultProfile>,
  * noteV2?: { resources?: string, embeddingConfig?: () => any, embeddingRequest?: typeof import('./note-embedding.cjs').embed,
  * onService?: (service: ReturnType<typeof import('./note-formation.cjs').createNoteFormationService>) => void } }} [options] */
 async function startDesktop(options = {}) {
   const diagnostics = options.diagnostics ?? true
   const target = resolveStageTarget(options.stageUrl)
-  if (options.noteOnlyForNewProfiles) configureDevProfile()
+  const profileContext = options.profileContext
+  if (!profileContext && options.noteOnlyForNewProfiles) configureDevProfile()
   if (fs.existsSync(path.join(app.getPath('userData'), 'memory-maintenance.v1.json'))) throw new Error('memory-maintenance-active')
-  const { assertMemoryAuthority, canStartNoteV2, readMigration } = require('./memory-authority.cjs')
-  const locked = app.requestSingleInstanceLock()
+  const { canStartNoteV2, readMigration } = require('./memory-authority.cjs')
+  const locked = app.hasSingleInstanceLock?.() || app.requestSingleInstanceLock()
   if (desktopDiagnosticsEnabled) {
     const renderer = new URL(target.url)
     renderer.search = ''
@@ -778,7 +849,7 @@ async function startDesktop(options = {}) {
   }
   if (!locked)
     throw new Error('The Asryna Profile is already in use by another instance.')
-  const { readUnifiedProfile, retiredFile } = require('./desktop-profile.cjs')
+  const { readUnifiedProfile, commitInitializedProfile, retiredFile } = require('./desktop-profile.cjs')
   if (fs.existsSync(path.join(app.getPath('userData'), retiredFile))) throw new Error('retired-memory-profile')
   const unified = readUnifiedProfile(app.getPath('userData'))
   if (options.requireUnifiedProfile && !unified) throw new Error('unified-memory-profile-not-prepared')
@@ -789,26 +860,27 @@ async function startDesktop(options = {}) {
     memoryDatabase = require('./memory-database/host.cjs').attachMemoryDatabase(app, options.memoryDatabaseDiagnostic)
   options.onMemoryDatabase?.(memoryDatabase?.store, memoryDatabase?.ready)
   await app.whenReady()
+  if (useNoteV2)
+    migrateStoredConfig()
   const profile = app.getPath('userData')
-  const resources = app.isPackaged ? path.join(process.resourcesPath, 'memory-database') : require('./memory-database/client.cjs').localWorkerResources
+  const resources = currentDesktopResources().workerResourcesDir
   const migrationState = readMigration(profile)
   if (useNoteV2) {
     const v2Resources = options.noteV2?.resources ?? resources
+    const startupDiagnostic = options.startupDiagnostic
+    let phase = 'recovery'
     const { createNoteFormationService } = require('./note-formation.cjs')
     const archive = unified ? require('./memory-archive.cjs').unifiedArchive(profile, v2Resources)
       : migrationState && require('./memory-archive.cjs').profileArchive(profile, v2Resources)
     noteFormation = createNoteFormationService({
       autonomous: true,
+      workerDiagnostic: (event, detail) => {
+        if (event === 'worker-start') phase = 'worker-runtime'
+        if (event === 'worker-ready') phase = 'recovery'
+        startupDiagnostic?.(event, detail)
+      },
       profile, resources: v2Resources, archive,
-      consent: () => {
-        const memory = /** @type {any} */ (readStoredConfig()?.memory)
-        return memory?.enabled === true && memory?.formationEnabled === true
-      },
-      reviewConsent: () => /** @type {any} */ (readStoredConfig()?.memory)?.enabled === true,
-      recallConsent: () => {
-        const memory = /** @type {any} */ (readStoredConfig()?.memory)
-        return memory?.enabled === true && memory?.noteRecallEnabled === true
-      },
+      consent: () => /** @type {any} */ (readStoredConfig()?.memory)?.enabled === true,
       observationGrant: () => observationAuthorization(readStoredConfig()).grant,
       observationActive: () => readDesktopAwarenessPolicy().enabled,
       observationReadable: () => {
@@ -825,16 +897,25 @@ async function startDesktop(options = {}) {
     })
     configureMemoryLifecycle(noteFormation.privacy)
     options.noteV2?.onService?.(noteFormation)
-    if (unified) {
-      try { await noteFormation.recover() }
+    const enforceDatabaseReady = Boolean(unified || profileContext)
+    if (enforceDatabaseReady) {
+      try {
+        startupDiagnostic?.('recovery-start', { phase })
+        await noteFormation.recover()
+        if (profileContext?.status === 'initializing') {
+          phase = 'profile-commit'
+          commitInitializedProfile(profile)
+        }
+        const status = profileContext?.status === 'initializing' ? 'initialized' : profileContext?.status
+        startupDiagnostic?.('recovery-complete', { status })
+      }
       catch (error) {
-        // Report code locations without logging stored data, exception messages or absolute paths.
-        const frames = String(error.stack ?? '').split('\n').slice(1).flatMap(line => {
-          const match = /[\\/]([a-z0-9-]+\.cjs:\d+:\d+)\)?$/i.exec(line)
-          return match ? [match[1]] : []
-        })
-        console.error('[note-v2] unified startup blocked', error.code ?? error.name, frames.slice(0, 12).join(' <- '))
-        throw new Error('invalid-unified-memory-profile')
+        const service = noteFormation
+        noteFormation = undefined
+        await service.close().catch(() => {})
+        const missingWorker = error?.code === 'ENOENT' && (!fs.existsSync(path.join(v2Resources, 'worker.cjs'))
+          || !fs.existsSync(path.join(v2Resources, 'runtime', 'node.exe')))
+        throw memoryStartupError(error, phase, profileContext?.status === 'initializing', missingWorker)
       }
     }
     else void noteFormation.recover().catch(error => console.error('[note-v2] recovery pending', error.code ?? error.name))
@@ -843,7 +924,7 @@ async function startDesktop(options = {}) {
   }
   diagnostic(diagnostics, 'app ready')
   if (!tray) {
-    tray = new Tray(nativeImage.createFromPath(ICON_PATH).resize({ width: 32, height: 32 }))
+    tray = new Tray(nativeImage.createFromPath(currentDesktopResources().iconPngPath).resize({ width: 32, height: 32 }))
     tray.setToolTip('Asryna')
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu()))
   }
@@ -853,7 +934,10 @@ async function startDesktop(options = {}) {
       const service = noteFormation
       noteFormation = undefined
       event.preventDefault()
-      void service.close().catch(() => {}).finally(() => app.quit())
+      void service.close().then(
+        () => options.startupDiagnostic?.('close-complete'),
+        error => options.startupDiagnostic?.('close-failed', { code: error?.code, causeCode: error?.causeCode }),
+      ).finally(() => app.quit())
       return true
     }
     return false
@@ -1069,6 +1153,24 @@ async function startDesktop(options = {}) {
     ipcMain.handle('aisling:mode:get', event => {
       if (!trusted(event)) throw new Error('Untrusted mode request')
       return mode
+    })
+    ipcMain.on('aisling:desktop-mode:enter', event => {
+      if (trusted(event)) enterDesktopMode()
+    })
+    ipcMain.handle('aisling:window:state', event => {
+      if (!trusted(event)) throw new Error('Untrusted window state request')
+      return { maximized: Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isMaximized()) }
+    })
+    ipcMain.on('aisling:window:minimize', event => {
+      if (trusted(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.minimize()
+    })
+    ipcMain.on('aisling:window:toggle-maximize', event => {
+      if (!trusted(event) || !mainWindow || mainWindow.isDestroyed()) return
+      if (mainWindow.isMaximized()) mainWindow.unmaximize()
+      else mainWindow.maximize()
+    })
+    ipcMain.on('aisling:window:close', event => {
+      if (trusted(event) && mainWindow && !mainWindow.isDestroyed()) mainWindow.close()
     })
     ipcMain.on('aisling:desktop-menu', event => {
       if (trusted(event)) openDesktopMenu()

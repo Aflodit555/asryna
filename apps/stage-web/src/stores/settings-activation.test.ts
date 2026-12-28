@@ -78,6 +78,17 @@ it('uses the same speech endpoint and credential checks for readiness and activa
   expect(settings.config.speech.enabled).toBe(false)
   expect(await settings.saveSpeech({ ...speech, endpoint: settings.config.speech.endpoint }, true)).toBe(true)
   expect(settings.speechReady).toBe(true)
+  expect(settings.config.speech.transport).toBe('websocket')
+  expect(settings.activeSpeechProvider?.stream).toBeDefined()
+
+  expect(await settings.saveSpeech({ ...speech, endpoint: 'https://workspace.cn-beijing.maas.aliyuncs.com/api/v1' }, true)).toBe(true)
+  expect(settings.config.speech.transport).toBe('http')
+  expect(settings.activeSpeechProvider?.stream).toBeUndefined()
+
+  setActivePinia(createPinia()); const restored = useSettingsStore(); await restored.load()
+  expect(restored.config.speech.transport).toBe('http')
+  expect(restored.config.speech.endpoint).toBe('https://workspace.cn-beijing.maas.aliyuncs.com/api/v1')
+  expect(restored.activeSpeechProvider?.stream).toBeUndefined()
 })
 
 it('keeps the active module on when its OFF choice could not be persisted', async () => {

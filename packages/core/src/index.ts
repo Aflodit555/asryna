@@ -15,6 +15,7 @@ export {
   createDefaultConsciousnessConfig,
   createDefaultPlatformConfig,
   createMemoryConfigStore,
+  inferAlibabaTtsTransport,
   validateAlibabaTtsEndpoint,
   DEFAULT_ALIBABA_TTS_BASE_URL,
   DEFAULT_ALIBABA_TTS_WEBSOCKET_URL,
@@ -22,6 +23,11 @@ export {
   DEFAULT_ALIBABA_TTS_VOICE,
   DEFAULT_OPENAI_BASE_URL,
   DEFAULT_VISION_MODEL,
+  DESKTOP_COOLDOWN_DEFAULT,
+  DESKTOP_COOLDOWN_LEGACY_MAX,
+  DESKTOP_COOLDOWN_MAX,
+  DESKTOP_COOLDOWN_MIN,
+  DESKTOP_COOLDOWN_STEP,
 } from './config'
 export type { CharacterOutput, TextOutput } from './output'
 export { createTextOutput } from './output'

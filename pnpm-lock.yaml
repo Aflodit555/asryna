@@ -170,10 +170,17 @@ importers:
   .: {}
 
   apps/stage-desktop:
+    dependencies:
+      ws:
+        specifier: ^8.18.3
+        version: 8.21.3
     devDependencies:
       '@types/node':
         specifier: ^22.10.2
         version: 22.20.3
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
       electron:
         specifier: ^44.4.3
         version: 44.4.3

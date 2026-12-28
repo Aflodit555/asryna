@@ -270,7 +270,7 @@ test('trusted historical Recall reads prior UPDATE and SUPERSEDE beliefs and rej
 test('a semantic LINK committed before a lost reply settles from its receipt after restart without another model call', native, async () => {
   const f = fixture(), ids = await seedBackground(f)
   const copied = path.join(f.profile, 'resources'), lost = path.join(f.profile, 'lost-reply')
-  fs.cpSync(resources, copied, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(resources, copied, { disallowSymlinks: true })
   fs.renameSync(path.join(copied, 'worker.cjs'), path.join(copied, 'worker-real.cjs'))
   fs.writeFileSync(path.join(copied, 'worker.cjs'), ["const fs = require('node:fs')", 'const send = process.stdout.write.bind(process.stdout)',
     'process.stdout.write = (line, callback) => { const packet = JSON.parse(line);',

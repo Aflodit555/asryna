@@ -105,9 +105,11 @@ test('durable intent blocks reads immediately and completes source/JSON/DB clean
 })
 test('real Worker death inside erasure rolls back; restart replays the stable erase request and then rejects old operations',{skip:!resources,timeout:45000},async()=>{
  const {store,config}=await fixture();const add=operation('crash-private',[ref('crash-source')]);await store.applyNoteOperation(add);await store.close()
- const entry=path.join(resources,'erase-crash-worker.cjs')
+ const isolated=path.join(path.dirname(config.file),'fault-worker')
+ require('./desktop-resources.cjs').copyTreeSync(resources,isolated,{disallowSymlinks:true})
+ const entry=path.join(isolated,'erase-crash-worker.cjs')
  fs.writeFileSync(entry,"const fs=require('node:fs'),Module=require('node:module');const file=require.resolve('./adapter.cjs');const m=new Module(file,module);m.filename=file;m.paths=module.paths;m._compile(fs.readFileSync(file,'utf8').replace('async function query(statement, params = undefined) {',\"async function query(statement, params = undefined) { if(statement.includes('DETACH DELETE'))process.exit(72);\"),file);require.cache[file]=m;require('./worker.cjs')")
- const erase=scope([],['crash-source']),worker=startWorker({...config,entry})
+ const erase=scope([],['crash-source']),worker=startWorker({...config,node:path.join(isolated,'runtime/node.exe'),entry})
  try{await worker.ready;await assert.rejects(worker.request('eraseSources',[erase]),{code:'outcome-unknown'})}finally{await worker.close().catch(()=>{})}
  await store.open()
  try{await store.eraseSources(erase);assert.equal(await store.getNoteV1(add.id),null);assert.equal(await store.getOperationReceipt(add.operationId),null);await assert.rejects(store.applyNoteOperation(add),{code:'erased'})}finally{await store.close()}

@@ -72,14 +72,20 @@ export interface PlatformConfig {
   speech: SpeechConfig
   vision: VisionConfig
   webSearch: WebSearchConfig
-  /** Memory controls recall; Note formation requires a separate opt-in. */
-  memory: { enabled: boolean; formationEnabled?: boolean; noteRecallEnabled?: boolean;
+  /** Memory controls unified Formation, Organization, and Recall. */
+  memory: { enabled: boolean;
     observation?: { id: string; recipient: string } & (
       { version?: undefined; app: string; title: string; field: string }
       | { version: 2; legacy?: { app: string; title: string; field: string } });
     obsidianMirror?: { enabled: boolean; vault: string };
     embedding?: { endpoint?: string; model?: string; credentialSource?: 'reuse' | 'dedicated'; apiKey?: string } }
 }
+
+export const DESKTOP_COOLDOWN_MIN = 10
+export const DESKTOP_COOLDOWN_MAX = 180
+export const DESKTOP_COOLDOWN_LEGACY_MAX = 300
+export const DESKTOP_COOLDOWN_STEP = 5
+export const DESKTOP_COOLDOWN_DEFAULT = 30
 
 export const DEFAULT_OPENAI_BASE_URL = 'https://api.openai.com/v1'
 export const DEFAULT_ALIBABA_TTS_MODEL = 'qwen-audio-3.0-tts-flash'
@@ -95,7 +101,7 @@ export function createDefaultConsciousnessConfig(): ConsciousnessConfig {
 export function createDefaultPlatformConfig(): PlatformConfig {
   return {
     consciousness: createDefaultConsciousnessConfig(),
-    desktopAwareness: { enabled: false, cooldownSeconds: 30, jevApiKey: '' },
+    desktopAwareness: { enabled: false, cooldownSeconds: DESKTOP_COOLDOWN_DEFAULT, jevApiKey: '' },
     speech: {
       enabled: false,
       providerType: 'none',
@@ -116,8 +122,26 @@ export function createDefaultPlatformConfig(): PlatformConfig {
       enabled: true,
       providerType: 'duckduckgo',
     },
-    memory: { enabled: true, formationEnabled: false },
+    memory: { enabled: false },
   }
+}
+
+/** Infers the Alibaba TTS transport from the endpoint URL protocol. */
+export function inferAlibabaTtsTransport(
+  endpoint: string,
+  fallback: SpeechTransport = 'websocket',
+): SpeechTransport {
+  try {
+    const protocol = new URL(endpoint.trim()).protocol
+    if (protocol === 'https:' || protocol === 'http:')
+      return 'http'
+    if (protocol === 'wss:' || protocol === 'ws:')
+      return 'websocket'
+  }
+  catch {
+    // Keep fallback when the endpoint is empty or not yet a complete URL.
+  }
+  return fallback
 }
 
 /** Validates the endpoint contract for the selected Alibaba TTS transport. */

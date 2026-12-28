@@ -10,7 +10,7 @@ async function fixture() {
   const b = { ...a, id: 'source-b', messages: [{ role: 'user', content: '灯塔 public-retained 报告。' }] }
   const ref = s => ({ sessionId: s.id, messageIndex: 0, digest: messageDigest(s.messages[0]) }), ra = ref(a), rb = ref(b)
   const data = { 'aisling.conversations.v1': JSON.stringify({ sessions: [a, b], activeId: b.id }),
-    'aisling.config.v1': JSON.stringify({ memory: { enabled: true, formationEnabled: false, noteRecallEnabled: true }, consciousness: {} }) }
+    'aisling.config.v1': JSON.stringify({ memory: { enabled: true }, consciousness: {} }) }
   const write = (name, value) => fs.writeFileSync(path.join(profile, name), typeof value === 'string' ? value : JSON.stringify(value))
   write('.privacy-test', 'aisling-p4b-synthetic\n'); write('memory-authority', 'note-v2\n'); write('aisling-store.json', data)
   fs.mkdirSync(path.join(profile, 'memory-note-v2'))

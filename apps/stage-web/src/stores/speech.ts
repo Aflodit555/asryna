@@ -1,6 +1,6 @@
 import type { SpeechProvider, SpeechStreamCapability } from '@aisling/core'
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import { createAudioActivity, type AudioActivity } from '../audio/audio-activity'
 import { playSpeechResult, stopPlayback } from '../audio/playback'
@@ -256,6 +256,11 @@ export const useSpeechStore = defineStore('speech', () => {
     stopPlayback()
     phase.value = 'idle'
   }
+
+  watch(() => settings.activeSpeechProvider, (next, previous) => {
+    if (previous && next !== previous && phase.value !== 'idle')
+      stop()
+  }, { flush: 'sync' })
 
   return { speaking, phase, speak, stop, readLevel }
 })

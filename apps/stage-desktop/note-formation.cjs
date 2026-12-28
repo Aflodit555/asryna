@@ -86,6 +86,7 @@ function createNoteFormationService({ profile, resources, readData: readRawData,
   observationReadable = () => !!observationGrant(),
   observationAdmission, observationDiagnostic, observationCapacity = observationLimit,
   embeddingConfig = () => undefined, embeddingRequest = embed,
+  workerDiagnostic = (_event, _detail) => {},
   report = (_event, _detail) => {} }) {
   assertMemoryAuthority(profile, true)
   check(!!archive === !!(readMigration(profile) || require('./desktop-profile.cjs').readUnifiedProfile(profile)), 'migration-archive-required')
@@ -97,14 +98,16 @@ function createNoteFormationService({ profile, resources, readData: readRawData,
   let workerEpoch = 0, recallVersion = randomUUID()
   let mirrorConfig, mirrorEpoch = -1
   const store = createNoteV2Store(async () => {
+    workerDiagnostic('worker-start', {})
     const root = fs.realpathSync(resources)
-    const node = path.join(root, 'runtime', 'node.exe')
+    const node = require('./memory-database/runtime-target.cjs').workerNode(root)
     const entry = path.join(root, 'worker.cjs')
     check(fs.realpathSync(node) === node && fs.realpathSync(entry) === entry, 'canonical-worker-resources-required')
     return { node, entry, file: dbFile }
-  }, event => {
+  }, (event, detail) => {
     if (event === 'ready') workerEpoch++
     if (event === 'ready' || event === 'exit') recallVersion = randomUUID()
+    if (event === 'ready' || event === 'exit') workerDiagnostic('worker-' + event, detail)
   }, { readData, isSubjectConfirmed: subject => confirmed(subject) || subject === observationSubject, canUseObservation })
   const file = path.join(profile, 'note-formation-jobs.v1.json')
   let state = { version: 1, progress: {}, batches: [] }
@@ -1553,8 +1556,8 @@ function createNoteFormationService({ profile, resources, readData: readRawData,
         })
       })
     } catch (error) {
-      if (plan && !closing) await queue(async () => {
-        if (state.embedding?.space !== plan.config.modelId) return
+      if (plan && !closing && consent() && plan.generation === embeddingGeneration) await queue(async () => {
+        if (!consent() || state.embedding?.space !== plan.config.modelId) return
         const reason = /^embedding-http-\d{3}$/.test(error.message) ? error.message : error.name === 'TimeoutError' ? 'embedding-timeout' : 'embedding-failed'
         update(next => { next.embedding.error = reason })
         if (plan.attempts >= 3) update(next => {
@@ -1562,7 +1565,8 @@ function createNoteFormationService({ profile, resources, readData: readRawData,
           next.embedding.cursor = plan.cursor; next.embeddingPriority = (next.embeddingPriority ?? []).filter(id => !plan.priority.includes(id)); delete next.embedding.pending
         })
       })
-      report('embedding-pending', { code: 'embedding-failed' })
+      if (plan && !closing && consent() && plan.generation === embeddingGeneration)
+        report('embedding-pending', { code: 'embedding-failed' })
     } finally { embeddingRunning = false; embeddingAbort = undefined }
   }
 
@@ -1607,6 +1611,13 @@ function createNoteFormationService({ profile, resources, readData: readRawData,
       observationCollector.interrupt()
       embeddingGeneration++
       embeddingAbort?.abort()
+      if (!consent()) {
+        queryVectors.clear()
+        queryPending.clear()
+        for (const controller of queryAborts) controller.abort()
+        recallVersion = randomUUID()
+        publishedRecall = undefined
+      }
       const nextGrant = observationReadable() ? grantKey() : undefined
       if (publishedRecall?.observationGrant !== nextGrant || observationRecords(readRawData()).length > 0) {
         recallVersion = randomUUID()

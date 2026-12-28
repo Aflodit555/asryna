@@ -1,0 +1,303 @@
+/* ==========================================================================
+   Asryna Design Tokens — Retro-Future Urban Pop (New Eridu / Cel-Shaded)
+   Strict rules:
+   - Warm low-saturation paper base (#F3EFE6 / #EAE5D9), no stark #FFFFFF.
+   - Deep warm charcoal ink (#22201E), no pure #000000.
+   - High-clarity cel-shaded pop accents (vintage mint #2BB8A6 + warm amber #FF9F2E).
+   - Crisp 1.5px borders + hard offset shadows; zero blur shadows / backdrop-filter.
+   - Snappy motion tokens (0ms color snap, 60-80ms physical press).
+   ========================================================================== */
+
+:root {
+  color-scheme: light;
+
+  /* Typography */
+  --font-sans: 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Noto Sans SC', sans-serif;
+  --font-display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Noto Sans SC', sans-serif;
+  --font-mono: 'Cascadia Mono', Consolas, ui-monospace, monospace;
+
+  /* Core Palette — Warm Paper Base */
+  --color-bg: #F3EFE6;
+  --color-bg-subtle: #EAE5D9;
+  --color-surface: #FAF7F0;
+  --color-surface-elevated: #F7F3EA;
+  --color-surface-hover: #EFE9DC;
+  --color-surface-active: #E5DEC9;
+  --color-bubble-user: #EAE3D5;
+  --color-field: #EFEBE0;
+  --color-field-hover: #EAE4D5;
+  --color-field-focus: #FAF7F0;
+
+  /* Core Palette — Warm Charcoal Ink & Structure */
+  --color-ink: #22201E;
+  --color-ink-muted: #6B655D;
+  --color-ink-subtle: #8C8479;
+  --color-border: #2E2A26;
+  --color-border-hover: #433E38;
+  --color-border-soft: #CFC7B8;
+  --color-border-dashed: rgb(46 42 38 / 0.18);
+  --color-header-btn-bg: #E3DDD0;
+  --color-header-btn-border: rgb(46 42 38 / 0.25);
+  --color-win-hover: rgb(46 42 38 / 0.08);
+  --color-shadow: #2E2A26;
+  --color-shadow-soft: rgb(46 42 38 / 0.25);
+
+  /* Core Palette — Urban Pop Accents */
+  --color-accent: #2BB8A6;
+  --color-accent-hover: #24A695;
+  --color-accent-active: #1E9182;
+  --color-accent-soft: #D6F1EC;
+  --color-accent-ink: #172422;
+
+  --color-pop: #FF9F2E;
+  --color-pop-hover: #F08F1D;
+  --color-pop-soft: #FDECD2;
+  --color-pop-ink: #22201E;
+
+  /* Semantic Status */
+  --color-success: #1E9B8A;
+  --color-danger: #D14738;
+  --color-danger-soft: #FBE4E0;
+
+  /* Subtle Mixed-Media Pattern Tints (low-contrast, never noisy) */
+  --color-pattern-dot: rgb(46 42 38 / 0.08);
+  --color-halftone-bubble: rgb(46 42 38 / 0.09);
+  --color-halftone-dossier: rgb(46 42 38 / 0.07);
+  --color-pattern-stripe: rgb(46 42 38 / 0.06);
+  --color-pattern-stripe-accent: rgb(43 184 166 / 0.2);
+
+  /* Switch & Slider Control Tokens */
+  --control-track-off: #DDD6C7;
+  --control-thumb-bg: #FAF7F0;
+  --control-tick: #9A9184;
+
+  /* Borders & Hard Shadows (zero blur) */
+  --border-w: 1.5px;
+  --border-solid: var(--border-w) solid var(--color-border);
+  --border-hairline: 1px solid var(--color-border);
+  --border-soft: 1px solid var(--color-border-soft);
+  --shadow-hard-xs: 1.5px 1.5px 0px var(--color-shadow);
+  --shadow-hard-sm: 2px 2px 0px var(--color-shadow);
+  --shadow-hard-md: 3px 3px 0px var(--color-shadow);
+  --shadow-hard-accent: 2px 2px 0px var(--color-accent);
+  --shadow-hard-none: 0px 0px 0px var(--color-shadow);
+  --shadow-soft-hard: 1.5px 1.5px 0px var(--color-shadow-soft);
+  --shadow-drop-hard: drop-shadow(2px 2px 0px var(--color-shadow));
+  --shadow-drop-soft: drop-shadow(1.5px 1.5px 0px var(--color-shadow-soft));
+  --shadow-drop-dossier: drop-shadow(2px 2px 0px var(--color-shadow-soft));
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* Spacing & Layout Metrics */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --header-height: 48px;
+  --sidebar-width: 224px;
+  --settings-max-width: 660px;
+  --settings-tab-height: 36px;
+  --field-height: 48px;
+  --control-height: 34px;
+
+  /* Crisp Interaction & Zero-Lag Motion */
+  --press-x: 1.5px;
+  --press-y: 1.5px;
+  --motion-snap: 60ms;
+  --motion-fast: 80ms;
+  --ease-snap: cubic-bezier(0.2, 0, 0, 1);
+
+  /* Halftone & Diagonal Stripe Accents */
+  --pattern-halftone: radial-gradient(var(--color-pattern-dot) 1.1px, transparent 1.1px);
+  --pattern-halftone-size: 7px 7px;
+  --pattern-stripe: repeating-linear-gradient(
+    -45deg,
+    var(--color-pattern-stripe) 0 4px,
+    transparent 4px 10px
+  );
+
+  /* Theme toggle indicator */
+  --toggle-fill: transparent;
+  --toggle-preview: var(--color-ink);
+
+  /* Legacy Alias Layer (keeps Stage and unrefactored views visually coherent) */
+  --bg: var(--color-bg);
+  --fg: var(--color-ink);
+  --muted: var(--color-ink-muted);
+  --rule: var(--color-border-soft);
+  --link: var(--color-accent);
+  --danger: var(--color-danger);
+  --surface: var(--color-surface);
+  --hover: var(--color-surface-hover);
+  --tonal: var(--color-accent-soft);
+  --tonal-strong: var(--color-accent);
+  --field: var(--color-field);
+  --display: var(--font-display);
+  --mono: var(--font-mono);
+  --ease: var(--ease-snap);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #14161A;
+    --color-bg-subtle: #1C1F26;
+    --color-surface: #252933;
+    --color-bubble-user: #2E3340;
+    --color-surface-elevated: var(--color-bubble-user);
+    --color-surface-hover: var(--color-surface-elevated);
+    --color-surface-active: #373D4B;
+    --color-field: #1A1D24;
+    --color-field-hover: #21252E;
+    --color-field-focus: var(--color-field);
+
+    --color-ink: #EAECEF;
+    --color-ink-muted: #8E96A8;
+    --color-ink-subtle: var(--color-ink-muted);
+    --color-border: #7F889B;
+    --color-border-hover: #A4ADBF;
+    --color-border-soft: #434959;
+    --color-border-dashed: var(--color-border-soft);
+    --color-header-btn-bg: var(--color-bg-subtle);
+    --color-header-btn-border: var(--color-border-soft);
+    --color-win-hover: rgb(234 236 239 / 0.08);
+    --color-focus: var(--color-border-hover);
+
+    --color-accent: #ECE3D0;
+    --color-accent-hover: #F4EBD9;
+    --color-accent-active: #D8CCB5;
+    --color-accent-soft: #3C372F;
+    --color-accent-ink: var(--color-bg);
+    --color-accent-soft-ink: var(--color-accent);
+    --color-active-code-bg: var(--color-accent);
+    --color-active-code-ink: var(--color-accent-ink);
+
+    --color-pop: #D9785F;
+    --color-pop-hover: #E58B74;
+    --color-pop-soft: #402D2A;
+    --color-pop-ink: var(--color-accent-ink);
+
+    --color-success: var(--color-accent);
+    --color-danger: #DC9A9B;
+    --color-danger-soft: #37292F;
+    --color-danger-ink: var(--color-accent-ink);
+    --color-dialog-backdrop: rgb(0 0 0 / 0.58);
+
+    --color-pattern-dot: rgb(234 236 239 / 0.04);
+    --color-halftone-bubble: var(--color-pattern-dot);
+    --color-halftone-dossier: var(--color-pattern-dot);
+    --color-pattern-stripe: rgb(234 236 239 / 0.035);
+    --color-pattern-stripe-accent: var(--color-pattern-stripe);
+
+    --color-shadow: #000000;
+    --color-shadow-soft: var(--color-shadow);
+    --color-sticker-border: var(--color-shadow);
+    --shadow-hard-xs: var(--shadow-hard-md);
+    --shadow-hard-sm: var(--shadow-hard-md);
+    --shadow-soft-hard: var(--shadow-hard-md);
+    --shadow-drop-hard: drop-shadow(var(--shadow-hard-md));
+    --shadow-drop-soft: var(--shadow-drop-hard);
+    --shadow-drop-dossier: var(--shadow-drop-hard);
+    --shadow-composer-focus: var(--shadow-hard-md);
+    --shadow-indicator: var(--shadow-hard-md);
+
+    --color-composer-bg: var(--color-field);
+    --color-composer-hover-bg: var(--color-field-hover);
+    --color-input-icon: var(--color-ink-muted);
+    --color-send-bg: var(--color-surface-active);
+    --color-send-hover-bg: var(--color-border-soft);
+    --control-track-off: var(--color-bubble-user);
+    --control-thumb-bg: var(--color-border);
+    --control-thumb-on: var(--color-accent-ink);
+    --control-tick: var(--color-ink-muted);
+
+    --toggle-fill: var(--color-ink);
+    --toggle-preview: transparent;
+  }
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #14161A;
+  --color-bg-subtle: #1C1F26;
+  --color-surface: #252933;
+  --color-bubble-user: #2E3340;
+  --color-surface-elevated: var(--color-bubble-user);
+  --color-surface-hover: var(--color-surface-elevated);
+  --color-surface-active: #373D4B;
+  --color-field: #1A1D24;
+  --color-field-hover: #21252E;
+  --color-field-focus: var(--color-field);
+
+  --color-ink: #EAECEF;
+  --color-ink-muted: #8E96A8;
+  --color-ink-subtle: var(--color-ink-muted);
+  --color-border: #7F889B;
+  --color-border-hover: #A4ADBF;
+  --color-border-soft: #434959;
+  --color-border-dashed: var(--color-border-soft);
+  --color-header-btn-bg: var(--color-bg-subtle);
+  --color-header-btn-border: var(--color-border-soft);
+  --color-win-hover: rgb(234 236 239 / 0.08);
+  --color-focus: var(--color-border-hover);
+
+  --color-accent: #ECE3D0;
+  --color-accent-hover: #F4EBD9;
+  --color-accent-active: #D8CCB5;
+  --color-accent-soft: #3C372F;
+  --color-accent-ink: var(--color-bg);
+  --color-accent-soft-ink: var(--color-accent);
+  --color-active-code-bg: var(--color-accent);
+  --color-active-code-ink: var(--color-accent-ink);
+
+  --color-pop: #D9785F;
+  --color-pop-hover: #E58B74;
+  --color-pop-soft: #402D2A;
+  --color-pop-ink: var(--color-accent-ink);
+
+  --color-success: var(--color-accent);
+  --color-danger: #DC9A9B;
+  --color-danger-soft: #37292F;
+  --color-danger-ink: var(--color-accent-ink);
+  --color-dialog-backdrop: rgb(0 0 0 / 0.58);
+
+  --color-pattern-dot: rgb(234 236 239 / 0.04);
+  --color-halftone-bubble: var(--color-pattern-dot);
+  --color-halftone-dossier: var(--color-pattern-dot);
+  --color-pattern-stripe: rgb(234 236 239 / 0.035);
+  --color-pattern-stripe-accent: var(--color-pattern-stripe);
+
+  --color-shadow: #000000;
+  --color-shadow-soft: var(--color-shadow);
+  --color-sticker-border: var(--color-shadow);
+  --shadow-hard-xs: var(--shadow-hard-md);
+  --shadow-hard-sm: var(--shadow-hard-md);
+  --shadow-soft-hard: var(--shadow-hard-md);
+  --shadow-drop-hard: drop-shadow(var(--shadow-hard-md));
+  --shadow-drop-soft: var(--shadow-drop-hard);
+  --shadow-drop-dossier: var(--shadow-drop-hard);
+  --shadow-composer-focus: var(--shadow-hard-md);
+  --shadow-indicator: var(--shadow-hard-md);
+
+  --color-composer-bg: var(--color-field);
+  --color-composer-hover-bg: var(--color-field-hover);
+  --color-input-icon: var(--color-ink-muted);
+  --color-send-bg: var(--color-surface-active);
+  --color-send-hover-bg: var(--color-border-soft);
+  --control-track-off: var(--color-bubble-user);
+  --control-thumb-bg: var(--color-border);
+  --control-thumb-on: var(--color-accent-ink);
+  --control-tick: var(--color-ink-muted);
+
+  --toggle-fill: var(--color-ink);
+  --toggle-preview: transparent;
+}

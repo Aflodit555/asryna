@@ -60,10 +60,13 @@ const MAX_SAMPLE_AGE_MS = 30_000
 /** @typedef {{ process: import('node:child_process').ChildProcessWithoutNullStreams, reports: import('node:readline').Interface, initialized: boolean, retiring?: string }} Kernel */
 /** @typedef {{ enabled: boolean, health: KernelHealth, reason: string, available: boolean, revision: number }} KernelStatus */
 
-/** @param {{ executable?: string, ownPid?: number, spawnImpl?: typeof spawn,
+/** @param {{ executable?: string | (() => string), ownPid?: number, spawnImpl?: typeof spawn,
  * onStatus?: (status: KernelStatus) => void, diagnostic?: (record: Record<string, unknown>) => void }} [options] */
 function createDesktopObserver(options = {}) {
-  const executable = options.executable ?? path.join(__dirname, '..', '..', 'external', 'kernel_c', 'build', 'Release', 'kernel.exe')
+  /** @returns {string} */
+  const resolveExecutable = () => typeof options.executable === 'function'
+    ? options.executable()
+    : (options.executable ?? require('./desktop-resources.cjs').resolveDesktopResources().kernelExecutable)
   const spawnImpl = options.spawnImpl ?? spawn
   const ownPid = String(options.ownPid ?? process.pid)
   /** @type {Kernel | undefined} */
@@ -149,7 +152,7 @@ function createDesktopObserver(options = {}) {
     trace('kernel-start')
     let child
     try {
-      child = spawnImpl(executable, [ownPid], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+      child = spawnImpl(resolveExecutable(), [ownPid], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
     } catch {
       transition('unavailable', 'kernel-start-failed')
       trace('kernel-exit', reason)

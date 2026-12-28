@@ -1,5 +1,6 @@
 import {
   createDefaultPlatformConfig,
+  inferAlibabaTtsTransport,
   type ChatProvider,
   type ConsciousnessConfig,
   type DesktopAwarenessConfig,
@@ -16,6 +17,7 @@ import { computed, reactive, ref, shallowRef } from 'vue'
 
 import { createLocalStorageConfigStore, DESKTOP_CONSENT_VERSION, desktopAwarenessWithPolicy, hasDesktopConsent } from '../config/local-storage-config-store'
 import { observationGrant } from '../../../stage-desktop/observation-contract.mjs'
+import { DESKTOP_COOLDOWN_MAX, normalizeDesktopCooldown } from '../../../stage-desktop/memory-config-migration.mjs'
 import { resolvePersistentStorage } from '../storage/desktop-storage'
 import {
   buildChatProvider,
@@ -79,7 +81,10 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function load(): Promise<void> {
     const next = await configStore.get()
-    await applyConfig({ ...next, desktopAwareness: desktopAwarenessWithPolicy(next.desktopAwareness, desktopChatRecipient(next.consciousness)) })
+    await applyConfig({
+      ...next,
+      desktopAwareness: desktopAwarenessWithPolicy(next.desktopAwareness, desktopChatRecipient(next.consciousness), { allowLegacyCooldown: true }),
+    })
     if ((config.value.speech.enabled && !speechReady.value)
       || (config.value.vision.enabled && !visionReady.value)
       || (config.value.webSearch.enabled && !webSearchReady.value)) {
@@ -101,12 +106,12 @@ export const useSettingsStore = defineStore('settings', () => {
     if (consciousness.imageInput?.baseUrl !== next.baseUrl.trim() || consciousness.imageInput?.model !== next.model.trim())
       delete consciousness.imageInput
     const recipient = desktopChatRecipient(consciousness)
-    const desktopAwareness = desktopAwarenessWithPolicy(config.value.desktopAwareness, recipient)
+    const desktopAwareness = desktopAwarenessWithPolicy(config.value.desktopAwareness, recipient, { allowLegacyCooldown: true })
     await applyConfig({ ...config.value, consciousness, desktopAwareness }, true)
   }
 
-  async function storeDesktopAwareness(next: DesktopAwarenessConfig): Promise<void> {
-    const updated = { ...config.value, desktopAwareness: desktopAwarenessWithPolicy(next, chatRecipient.value) }
+  async function storeDesktopAwareness(next: DesktopAwarenessConfig, allowLegacyCooldown = false): Promise<void> {
+    const updated = { ...config.value, desktopAwareness: desktopAwarenessWithPolicy(next, chatRecipient.value, { allowLegacyCooldown }) }
     try { await configStore.set(updated) }
     catch { throw new Error('Could not save settings.') }
     config.value = updated
@@ -114,16 +119,23 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function saveDesktopAwareness(next: DesktopAwarenessConfig): Promise<void> {
     const current = config.value.desktopAwareness
-    await storeDesktopAwareness({ enabled: next.enabled, consent: current.consent,
-      cooldownSeconds: Number.isFinite(next.cooldownSeconds) ? next.cooldownSeconds : current.cooldownSeconds,
-      jevApiKey: typeof next.jevApiKey === 'string' ? next.jevApiKey : current.jevApiKey })
+    const keepLegacy = current.cooldownSeconds > DESKTOP_COOLDOWN_MAX && next.cooldownSeconds === current.cooldownSeconds
+    const cooldownSeconds = Number.isFinite(next.cooldownSeconds)
+      ? normalizeDesktopCooldown(next.cooldownSeconds, { allowLegacy: keepLegacy })
+      : current.cooldownSeconds
+    await storeDesktopAwareness({
+      enabled: next.enabled,
+      consent: current.consent,
+      cooldownSeconds,
+      jevApiKey: typeof next.jevApiKey === 'string' ? next.jevApiKey : current.jevApiKey,
+    }, keepLegacy)
   }
 
   async function acceptDesktopAwarenessConsent(recipient: string | undefined): Promise<void> {
     if (recipient !== chatRecipient.value) throw new Error('The chat route changed. Review desktop awareness again.')
     await storeDesktopAwareness({ ...config.value.desktopAwareness, enabled: false, consent: {
       agreed: true, version: DESKTOP_CONSENT_VERSION, acceptedAt: Date.now(), recipient: recipient ?? '',
-    } })
+    } }, config.value.desktopAwareness.cooldownSeconds > DESKTOP_COOLDOWN_MAX)
   }
 
   function configurationIssue(module: Module, next = config.value): string {
@@ -148,7 +160,10 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function saveSpeech(next: Omit<SpeechConfig, 'enabled'>, enabled = config.value.speech.enabled): Promise<boolean> {
-    return saveModule('speech', { ...config.value, speech: { ...next, enabled } })
+    const transport = next.providerType === 'alibaba'
+      ? inferAlibabaTtsTransport(next.endpoint, next.transport)
+      : next.transport
+    return saveModule('speech', { ...config.value, speech: { ...next, transport, enabled } })
   }
 
   function saveVision(next: Omit<VisionConfig, 'enabled'>, enabled = config.value.vision.enabled): Promise<boolean> {
@@ -165,29 +180,9 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   async function setMemoryEnabled(enabled: boolean): Promise<void> {
-    const on = enabled === true
-    const memory = {
-      ...config.value.memory,
-      enabled: on,
-      formationEnabled: on,
-    }
-    if (on && window.aislingDesktop?.noteRecall) memory.noteRecallEnabled = true
-    else delete memory.noteRecallEnabled
-    config.value = { ...config.value, memory }
-    await persist()
-  }
-
-  /** Formation requires Memory and does not replace the provider. */
-  async function setMemoryFormationEnabled(enabled: boolean): Promise<void> {
-    config.value = { ...config.value, memory: { ...config.value.memory, formationEnabled: config.value.memory.enabled && enabled === true } }
-    await persist()
-  }
-  async function setNoteRecallEnabled(enabled: boolean): Promise<void> {
-    const memory = { ...config.value.memory }
-    if (enabled && memory.enabled && window.aislingDesktop?.noteRecall) memory.noteRecallEnabled = true
-    else delete memory.noteRecallEnabled
-    config.value = { ...config.value, memory }
-    await persist()
+    const next = { ...config.value, memory: { ...config.value.memory, enabled: enabled === true } }
+    await configStore.set(next)
+    config.value = next
   }
 
   async function setObservationMemory(enabled: boolean): Promise<ObservationMemoryStatus> {
@@ -236,8 +231,6 @@ export const useSettingsStore = defineStore('settings', () => {
     saveWebSearch,
     setModuleEnabled,
     setMemoryEnabled,
-    setMemoryFormationEnabled,
-    setNoteRecallEnabled,
     setObservationMemory,
     speechReady,
     visionReady,

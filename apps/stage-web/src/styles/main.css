@@ -1,119 +1,574 @@
+@import './tokens.css';
+
 *, *::before, *::after { box-sizing: border-box }
 :where(h1, h2, h3, p, ul, ol, dl, dd) { margin: 0 }
 button { font: inherit; cursor: pointer }
 [hidden] { display: none !important }
 
 :root {
-  font: 14px/1.5 'Segoe UI Variable Text', 'Segoe UI', system-ui, 'Noto Sans SC', sans-serif;
-  color-scheme: light;
-  --bg: #F4ECD8; --fg: #1A1A2E; --muted: #7A6F5C; --rule: #D4CCB8; --link: #8C5A2B; --danger: #A23B2A;
-  --toggle-fill: transparent; --toggle-preview: var(--fg);
-  --surface: color-mix(in srgb, var(--fg) 4%, var(--bg));
-  --hover: color-mix(in srgb, var(--fg) 8%, transparent);
-  --tonal: color-mix(in srgb, var(--link) 22%, var(--bg));
-  --tonal-strong: color-mix(in srgb, var(--link) 34%, var(--bg));
-  --field: color-mix(in srgb, var(--fg) 7%, var(--bg));
-  --display: 'Segoe UI Variable Display', 'Segoe UI', system-ui, 'Noto Sans SC', sans-serif;
-  --mono: Consolas, ui-monospace, monospace;
-  --ease: cubic-bezier(.2, 0, 0, 1);
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    color-scheme: dark;
-    --bg: #0F0F1A; --fg: #EDE5D6; --muted: #8B7E5E; --rule: #2A2A3E; --link: #A48D6F; --danger: #D98C7A;
-    --toggle-fill: var(--fg); --toggle-preview: transparent;
-  }
-}
-[data-theme="dark"] {
-  color-scheme: dark;
-  --bg: #0F0F1A; --fg: #EDE5D6; --muted: #8B7E5E; --rule: #2A2A3E; --link: #A48D6F; --danger: #D98C7A;
-  --toggle-fill: var(--fg); --toggle-preview: transparent;
+  font: 14px/1.5 var(--font-sans);
 }
 
 html, body { margin: 0; height: 100%; overflow: hidden }
-body { background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased }
+body { background: var(--color-bg); color: var(--color-ink); -webkit-font-smoothing: antialiased }
 #app { height: 100%; display: flex; flex-direction: column }
 body.desktop-mode, body.desktop-mode #app { background: transparent }
 a { color: inherit; text-decoration: none }
+
 ::-webkit-scrollbar { width: 10px; height: 10px }
 ::-webkit-scrollbar-track { background: transparent }
-::-webkit-scrollbar-thumb { background: var(--rule); border: 2px solid transparent; background-clip: content-box; border-radius: 999px }
-::-webkit-scrollbar-thumb:hover { background-color: var(--muted) }
-:focus-visible { outline: 2px solid var(--link); outline-offset: 2px }
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-soft);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  border-radius: var(--radius-pill);
+}
+::-webkit-scrollbar-thumb:hover { background-color: var(--color-ink-muted) }
 
-h1, h2 { font-family: var(--display); letter-spacing: -.01em }
-@keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.98) } }
+:focus-visible {
+  outline: 2px solid var(--color-focus, var(--color-accent));
+  outline-offset: 2px;
+}
 
-/* Page fade-through, same rhythm as Epiphany: quick out, slightly delayed in. Fade only; no translate. */
-.page-enter-active { transition: opacity .25s .06s }
-.page-leave-active { transition: opacity .12s }
+h1, h2 { font-family: var(--font-display); letter-spacing: -.015em }
+
+@keyframes pop-in {
+  from { opacity: 0; transform: translateY(3px) }
+}
+
+/* Instant-feel route swap: no 400ms out-in stalls. */
+.page-enter-active { transition: opacity var(--motion-fast) var(--ease-snap) }
+.page-leave-active { transition: opacity var(--motion-snap) var(--ease-snap) }
 .page-enter-from, .page-leave-to { opacity: 0 }
 
-/* Settings-style page heading. */
-.page-title { font-size: 1.5rem; font-weight: 600 }
-.page-sub { margin: .25rem 0 1.25rem; color: var(--muted) }
+/* Settings page heading block */
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--color-ink);
+}
+.page-title::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 1.15em;
+  border-radius: 2px;
+  background: var(--color-accent);
+  border: var(--border-solid);
+  transform: skewX(-10deg);
+}
+.page-sub {
+  margin: var(--space-2) 0 var(--space-5);
+  color: var(--color-ink-muted);
+  font-size: .9rem;
+  line-height: 1.5;
+}
 
-/* Round icon button (Epiphany FAB). */
-.icon-btn { flex: none; width: 2.5rem; height: 2.5rem; display: flex; align-items: center; justify-content: center; padding: 0; border-radius: 50%; background: var(--surface); border: 1px solid var(--rule); color: var(--muted); transition: background .15s, color .15s, border-color .15s, transform .1s }
-.icon-btn:hover { color: var(--fg); background: var(--tonal) }
-.icon-btn:active { transform: scale(.94) }
-.icon-btn.on, .icon-btn[aria-expanded="true"] { color: var(--fg); background: var(--tonal); border-color: transparent }
-.icon-btn:disabled { opacity: .45; cursor: not-allowed; transform: none }
+/* Tactile icon button */
+.icon-btn {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  border: var(--border-solid);
+  box-shadow: var(--shadow-hard-xs);
+  color: var(--color-ink-muted);
+  transition: transform var(--motion-snap) var(--ease-snap);
+}
+.icon-btn:hover {
+  color: var(--color-ink);
+  background: var(--color-surface-hover);
+}
+.icon-btn:active {
+  transform: translate(var(--press-x), var(--press-y));
+  box-shadow: var(--shadow-hard-none);
+}
+.icon-btn.on, .icon-btn[aria-expanded="true"] {
+  color: var(--color-accent-ink);
+  background: var(--color-accent);
+  border-color: var(--color-sticker-border, var(--color-border));
+}
+.icon-btn:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: var(--shadow-hard-none);
+}
 
-/* Text button. .primary is the tonal "do it" action. */
-.btn { padding: .4rem .9rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--field); color: var(--fg); transition: background .15s, transform .1s }
-.btn:hover { background: var(--tonal) }
-.btn:active { transform: scale(.97) }
-.btn.primary { background: var(--tonal); border-color: transparent; font-weight: 500 }
-.btn.primary:hover { background: var(--tonal-strong) }
-.btn:disabled { opacity: .45; cursor: not-allowed; transform: none }
-.btn:disabled:hover { background: var(--field) }
-.btn.primary:disabled:hover { background: var(--tonal) }
+/* Urban Pop tactile sticker button (balanced proportion matching form controls) */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  height: 32px;
+  min-width: 70px;
+  padding: 0 16px;
+  border: 1.2px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  line-height: 1;
+  box-shadow: var(--shadow-hard-xs);
+  transition: transform var(--motion-snap) var(--ease-snap);
+}
+.btn:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+}
+.btn:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-hard-none);
+}
+.btn.primary {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+  border-color: var(--color-sticker-border, var(--color-border));
+  font-weight: 700;
+}
+.btn.primary:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+}
+.btn.primary:active:not(:disabled) {
+  background: var(--color-accent-active);
+}
+.btn:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+  transform: none;
+}
+.btn.primary:disabled {
+  opacity: .52;
+  filter: saturate(.78);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
 
-/* Floating panel: light-dismiss menus and small control sheets. */
-.pop { background: var(--surface); border: 1px solid var(--rule); border-radius: 8px; animation: rise .2s var(--ease) }
+/* Floating panel: crisp hard-shadow pop sheet (zero blur) */
+.pop {
+  background: var(--color-surface);
+  border: var(--border-hairline);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-soft-hard);
+  animation: pop-in var(--motion-fast) var(--ease-snap);
+}
 
-/* Two controls, one language: typing gets a box, picking from a list is bare text. */
-.form { display: flex; flex-direction: column; gap: 8px; max-width: 40rem }
-.form .field, .module-toggle { height: 42px }
-.form .field { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: center; gap: 0 1.5rem; min-width: 0; padding: 0 18px 0 1.25rem; background: var(--surface); border: 1px solid var(--rule); border-radius: 4px }
-.form .field > .label { grid-column: 1; line-height: 1.25; overflow-wrap: anywhere }
-.form .field > :not(.label) { grid-column: 2; justify-self: end; max-width: min(100%, 18rem) }
-.form .field:has(.settings-picker[open]) { position: relative; z-index: 10 }
-.form input[type="text"], .form input[type="password"], .form input[type="number"], .form input[type="url"], .form textarea { width: 100%; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--rule); border-radius: 4px; padding: .4rem .75rem; outline: none; transition: border-color .15s, box-shadow .15s }
-.form input:not([type="checkbox"]):not([type="range"]):hover, .form textarea:hover { border-color: var(--muted) }
-.form input:not([type="checkbox"]):not([type="range"]):focus, .form textarea:focus { box-shadow: inset 0 -2px 0 var(--link) }
-.form select { font: inherit; color: var(--muted); background: none; border: none; padding: .4rem .25rem; cursor: pointer; transition: color .15s }
-.form select:hover, .form select:focus { color: var(--fg); outline: none }
-.form option { background: var(--surface); color: var(--fg) }
-.form .actions { display: flex; gap: .5rem; margin-top: 1rem }
-.form .status { color: var(--muted); font-size: .85rem }
-.form .status:is(.connected, .success, .saved, .saved-state) { color: var(--link) }
-.form .status:is(.failed, .error), .form .error { color: var(--danger) }
-.settings-module { max-width: 40rem }
-.settings-module .page-sub { margin-bottom: 1rem }
+/* ==========================================================================
+   Settings Dossier Forms & Parameter Rows
+   Strict rule: 1px dashed divider ONLY between adjacent parameter rows in the
+   same group. No bottom dividers on last rows, no dividers above Save, no left
+   vertical bars inside Advanced panels.
+   ========================================================================== */
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  max-width: var(--settings-max-width);
+}
+.form .field,
+.module-toggle {
+  min-height: 44px;
+}
+.form .field {
+  display: grid;
+  grid-template-columns: minmax(10rem, 13.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-2) var(--space-5);
+  min-width: 0;
+  padding: 6px 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+/* Dashed dividers strictly between adjacent rows within the same group */
+.form > .field + .field,
+.form > .field-hint + .field,
+.form > .field + .module-toggle,
+.form > .module-toggle + .module-toggle,
+.form > .module-toggle + .field,
+.advanced-fields > .field + .field,
+.dossier-content > .module-toggle + .module-toggle,
+.dossier-content > .module-toggle + .form > .field:first-child {
+  border-top: 1px dashed var(--color-border-dashed);
+}
+.form > .field-hint {
+  margin: -2px 0 6px;
+  color: var(--color-ink-muted);
+  font-size: .8rem;
+  line-height: 1.4;
+}
+.form .field > .label {
+  grid-column: 1;
+  font-size: .9rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.form .field > :not(.label):not(.pop-switch) {
+  grid-column: 2;
+  justify-self: end;
+  width: 100%;
+  max-width: min(100%, 16.5rem);
+}
+.form .field > .pop-switch {
+  grid-column: 2;
+  justify-self: end;
+}
+.form .field:has(.settings-picker[open]) {
+  position: relative;
+  z-index: 10;
+}
+
+/* Recessed dossier fill-in blanks */
+.form input[type="text"],
+.form input[type="password"],
+.form input[type="number"],
+.form input[type="url"],
+.form textarea {
+  width: 100%;
+  min-height: 30px;
+  font: inherit;
+  font-size: .88rem;
+  color: var(--color-ink);
+  background: var(--color-field);
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-xs);
+  padding: 4px 10px;
+  outline: none;
+}
+.form input::placeholder,
+.form textarea::placeholder {
+  color: var(--color-ink-subtle);
+}
+.form input:not([type="checkbox"]):not([type="range"]):hover,
+.form textarea:hover {
+  border-color: var(--color-border);
+  background: var(--color-field-hover);
+}
+.form input:not([type="checkbox"]):not([type="range"]):focus,
+.form textarea:focus {
+  border-color: var(--color-border);
+  background: var(--color-field-focus);
+  box-shadow: inset 0 -2px 0 var(--color-focus, var(--color-accent));
+}
+
+.form select {
+  font: inherit;
+  color: var(--color-ink);
+  background: var(--color-field);
+  border: 1px solid var(--color-border-soft);
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.form select:hover, .form select:focus { outline: none; border-color: var(--color-border); background: var(--color-field-hover) }
+.form option { background: var(--color-surface); color: var(--color-ink) }
+
+/* Clean footer action bar pinned to bottom-right (separated by clean spacing, no extra dashed line) */
+.form .actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: 16px;
+}
+.form .actions .status {
+  margin-right: auto;
+}
+.form .status {
+  color: var(--color-ink-muted);
+  font-size: .84rem;
+  font-weight: 600;
+}
+.form .status:is(.connected, .success, .saved, .saved-state) {
+  color: var(--color-success);
+}
+.form .status:is(.failed, .error),
+.form .error {
+  color: var(--color-danger);
+}
+
+.settings-module { max-width: var(--settings-max-width) }
+.settings-module .page-sub { margin-bottom: var(--space-3) }
 .settings-module .form { max-width: none }
-.settings-module .form input[type="text"], .settings-module .form input[type="password"], .settings-module .form input[type="number"], .settings-module .form input[type="url"], .settings-module .form select { min-height: 30px; min-width: 0; padding-block: .2rem }
-.module-toggle { position: relative; margin-bottom: 8px; padding: 0 18px 0 1.25rem; border: 1px solid var(--rule); border-radius: 4px; background: var(--surface) }
-.toggle-line { display: grid; grid-template-columns: 14rem minmax(0, 1fr); align-items: center; gap: 1.5rem; height: 100%; cursor: pointer }
-.toggle-line > span { line-height: 1.25; overflow-wrap: anywhere }
+
+/* Module Toggle Row (identical height and alignment to .form .field) */
+.module-toggle {
+  position: relative;
+  margin-bottom: 0;
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.toggle-line {
+  display: grid;
+  grid-template-columns: minmax(10rem, 13.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-5);
+  min-height: 32px;
+  cursor: pointer;
+}
+.toggle-line > span {
+  font-size: .9rem;
+  font-weight: 600;
+  color: var(--color-ink);
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
 .toggle-line input { justify-self: end }
-.toggle-line input[type="checkbox"] { appearance: none; flex: none; position: relative; width: 2.75rem; height: 1.5rem; margin: 0; border: 0; border-radius: 999px; background: light-dark(color-mix(in srgb, var(--fg) 25%, var(--bg)), color-mix(in srgb, var(--fg) 35%, var(--bg))); cursor: pointer; transition: background .15s }
-.toggle-line input::after { content: ''; position: absolute; top: .25rem; left: .25rem; width: 1rem; height: 1rem; border-radius: 50%; background: light-dark(var(--bg), var(--fg)); transition: transform .15s }
-.toggle-line input:checked { background: light-dark(color-mix(in srgb, var(--link) 70%, var(--bg)), color-mix(in srgb, var(--link) 85%, var(--bg))) }
-.toggle-line input:checked::after { transform: translateX(1.25rem) }
-.toggle-line input:disabled { opacity: .5; cursor: not-allowed }
-.toggle-line input:focus-visible { outline: 2px solid var(--link); outline-offset: 3px }
-.toggle-note { position: absolute; left: calc(1.25rem + 14rem + 1.5rem); right: calc(18px + 2.75rem + .75rem); top: 50%; transform: translateY(-50%); color: var(--muted); font-size: .85rem; line-height: 1.25; text-align: right }
-.form input[type="range"] { width: 100%; margin: 0 }
-.settings-module .module-section-title { margin: 0 0 .75rem; font-family: var(--display); font-size: 1rem; font-weight: 600 }
-.settings-module .advanced-settings { margin-block: .25rem }
-.settings-module .advanced-settings summary { padding: .65rem 1.25rem; color: var(--muted); cursor: pointer }
-.settings-module .advanced-settings summary:hover { color: var(--fg); background: var(--hover); border-radius: 4px }
-.settings-module .advanced-fields { display: flex; flex-direction: column; gap: 8px; margin-top: .5rem }
-input[type="checkbox"] { accent-color: var(--link); width: 1.1rem; height: 1.1rem; margin: 0 }
-input[type="range"] { accent-color: var(--link) }
+
+/* Tactile switch with shared track and thumb colors. */
+.toggle-line input[type="checkbox"],
+input[type="checkbox"].pop-switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 48px;
+  height: 26px;
+  margin: 0;
+  border: 1.2px solid var(--color-border);
+  border-radius: var(--radius-xs);
+  background: var(--control-track-off);
+  box-shadow: var(--shadow-hard-xs);
+  cursor: pointer;
+  transition: transform var(--motion-snap) var(--ease-snap);
+}
+.toggle-line input[type="checkbox"]::after,
+input[type="checkbox"].pop-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 17.6px;
+  height: 17.6px;
+  border-radius: 3px;
+  border: 1.2px solid var(--color-border);
+  background: var(--control-thumb-bg);
+  transition: transform var(--motion-snap) var(--ease-snap);
+}
+.toggle-line input[type="checkbox"]:checked,
+input[type="checkbox"].pop-switch:checked {
+  background: var(--color-accent);
+  border-color: var(--color-sticker-border, var(--color-border));
+}
+.toggle-line input[type="checkbox"]:checked::after,
+input[type="checkbox"].pop-switch:checked::after {
+  background: var(--control-thumb-on, var(--control-thumb-bg));
+  border-color: var(--color-sticker-border, var(--color-border));
+  transform: translateX(22px);
+}
+.toggle-line input[type="checkbox"]:active:not(:disabled),
+input[type="checkbox"].pop-switch:active:not(:disabled) {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-hard-none);
+}
+.toggle-line input[type="checkbox"]:disabled,
+input[type="checkbox"].pop-switch:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  box-shadow: var(--shadow-hard-none);
+}
+.toggle-line input[type="checkbox"]:focus-visible,
+input[type="checkbox"].pop-switch:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.toggle-note {
+  position: absolute;
+  left: calc(13.5rem + var(--space-5));
+  right: calc(48px + var(--space-3));
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--color-ink-muted);
+  font-size: .8rem;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: right;
+}
+
+/* Cassette Readout Range Slider */
+.pop-range-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+.pop-range-track {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  height: 28px;
+}
+.pop-range-ticks {
+  position: absolute;
+  inset: 0 7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  padding-bottom: 1px;
+}
+.pop-range-ticks i {
+  display: block;
+  width: 1px;
+  height: 4px;
+  background: var(--control-tick);
+  border-radius: 1px;
+}
+.pop-range-ticks i.major {
+  height: 6px;
+  background: var(--color-border);
+}
+.pop-range-value {
+  flex: none;
+  min-width: 40px;
+  padding: 2px 6px;
+  border: var(--border-hairline);
+  border-radius: var(--radius-xs);
+  background: var(--color-field);
+  color: var(--color-ink);
+  font-family: var(--font-mono);
+  font-size: .8rem;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.35;
+}
+
+.form input[type="range"].pop-range {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 8px;
+  margin: 0;
+  border: var(--border-hairline);
+  border-color: var(--color-sticker-border, var(--color-border));
+  border-radius: var(--radius-xs);
+  background: linear-gradient(
+    to right,
+    var(--color-accent) 0%,
+    var(--color-accent) var(--range-pct, 50%),
+    var(--control-track-off) var(--range-pct, 50%),
+    var(--control-track-off) 100%
+  );
+  cursor: pointer;
+  outline: none;
+}
+.form input[type="range"].pop-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 14px;
+  height: 20px;
+  border-radius: 3px;
+  border: var(--border-hairline);
+  border-color: var(--color-sticker-border, var(--color-border));
+  background: var(--color-pop);
+  box-shadow: var(--shadow-soft-hard);
+  cursor: pointer;
+}
+.form input[type="range"].pop-range::-webkit-slider-thumb:hover {
+  background: var(--color-pop-hover);
+}
+.form input[type="range"].pop-range:active::-webkit-slider-thumb {
+  transform: translate(1px, 1px);
+  box-shadow: var(--shadow-hard-none);
+}
+.form input[type="range"].pop-range:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 3px;
+}
+
+/* Fallback for any remaining plain range/checkbox (zero specificity so custom switches never get overridden) */
+:where(.form input[type="range"]:not(.pop-range)) {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+:where(input[type="checkbox"]:not(.pop-switch)) {
+  accent-color: var(--color-accent);
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+}
+
+/* Section titles & collapsible advanced panels inside dossier (clean 20px gap, no extra borders/bars) */
+.settings-module .module-section-title {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-mono);
+  font-size: .8rem;
+  font-weight: 800;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+.settings-module .advanced-settings {
+  margin-top: 20px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.settings-module .advanced-settings summary {
+  padding: 6px 0;
+  font-size: .84rem;
+  font-weight: 700;
+  color: var(--color-ink-muted);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-module .advanced-settings summary::-webkit-details-marker { display: none }
+.settings-module .advanced-settings summary:hover {
+  color: var(--color-ink);
+  background: transparent;
+}
+.settings-module .advanced-settings summary .chevron {
+  font-size: 1rem;
+  line-height: 1;
+  transition: transform var(--motion-fast) var(--ease-snap);
+}
+.settings-module .advanced-settings[open] > summary .chevron {
+  transform: rotate(180deg);
+}
+.settings-module .advanced-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-top: 4px;
+  padding: 0;
+}
+
+/* Smooth, slightly delayed light/dark theme crossfade (scoped to theme toggle only; zero impact on hover/nav) */
+:root[data-theme-transition]::view-transition-old(root),
+:root[data-theme-transition]::view-transition-new(root) {
+  animation-duration: 160ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; transition-delay: 0ms !important }
+  *, *::before, *::after {
+    animation-duration: 1ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+  }
 }

@@ -32,7 +32,7 @@ async function open() {
 let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   const refresh = async () => {
-    if (busy.value || !bridge || !config.value.enabled) return
+    if (document.hidden || busy.value || !bridge || !config.value.enabled) return
     try { error.value = (await bridge.status()).error }
     catch { error.value = 'Memory database unavailable.' }
   }
@@ -56,16 +56,15 @@ onUnmounted(() => clearInterval(timer))
 </template>
 
 <style scoped>
-.obsidian-row { display: flex; align-items: center; gap: 16px; min-width: 0; }
-.obsidian-row > label { flex: none; white-space: nowrap; }
-.obsidian-row > input { flex: 1; min-width: 0; width: 0; height: 30px; padding: 0 8px; font: inherit; color: var(--fg); background: var(--field); border: 1px solid var(--rule); border-radius: 4px; text-overflow: ellipsis; }
-.obsidian-row > input:focus { outline: 1px solid var(--link); text-overflow: clip; }
-.obsidian-row.invalid > input { border-color: var(--danger); }
-.obsidian-row :deep(.module-toggle) { flex: none; padding: 0; margin: 0; border: 0; background: transparent; height: auto; }
-.obsidian-row :deep(.toggle-line) { display: flex; }
+.obsidian-row { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.obsidian-row > label { flex: none; white-space: nowrap; font-size: .9rem; font-weight: 600; color: var(--color-ink); }
+.obsidian-row > input { flex: 1; min-width: 0; width: 0; height: 30px; padding: 0 10px; font: inherit; font-size: .88rem; color: var(--color-ink); background: var(--color-field); border: 1px solid var(--color-border-soft); border-radius: var(--radius-xs); text-overflow: ellipsis; }
+.obsidian-row > input:hover { border-color: var(--color-border); }
+.obsidian-row > input:focus { outline: none; border-color: var(--color-border); background: var(--color-field-focus); box-shadow: inset 0 -2px 0 var(--color-focus, var(--color-accent)); text-overflow: clip; }
+.obsidian-row.invalid > input { border-color: var(--color-danger); }
+.obsidian-row :deep(.module-toggle) { flex: none; padding: 0; margin: 0; border: 0; background: transparent; box-shadow: none; min-height: auto; height: auto; }
+.obsidian-row :deep(.toggle-line) { display: flex; min-height: auto; }
 .obsidian-row :deep(.toggle-line > span), .mirror-announcement { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.obsidian-open { width: 28px; height: 28px; border: 0; border-radius: 5px; background: transparent; }
-.obsidian-open:hover { background: var(--hover); color: var(--fg); }
-.obsidian-open:focus-visible { outline: 2px solid var(--link); }
+.obsidian-open { width: 28px; height: 28px; border: var(--border-hairline); box-shadow: none; }
 @media (max-width: 480px) { .obsidian-row { gap: 9px; padding-inline: 10px; } }
 </style>

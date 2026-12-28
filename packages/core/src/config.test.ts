@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
-import { createDefaultPlatformConfig, createMemoryConfigStore, validateAlibabaTtsEndpoint } from './config'
+import { createDefaultPlatformConfig, createMemoryConfigStore, inferAlibabaTtsTransport, validateAlibabaTtsEndpoint } from './config'
 
 describe('config store', () => {
   it('starts with the default platform config', async () => {
     const store = createMemoryConfigStore()
     expect(await store.get()).toEqual(createDefaultPlatformConfig())
-    expect((await store.get()).memory).toEqual({ enabled: true, formationEnabled: false })
+    expect((await store.get()).memory).toEqual({ enabled: false })
     expect((await store.get()).desktopAwareness).toEqual({ enabled: false, cooldownSeconds: 30, jevApiKey: '' })
   })
 
@@ -38,5 +38,12 @@ describe('alibaba TTS endpoint validation', () => {
   it('rejects non-Alibaba hosts and URL credentials', () => {
     expect(validateAlibabaTtsEndpoint('wss://example.com/api-ws/v1/inference', 'websocket')).toContain('aliyuncs.com')
     expect(validateAlibabaTtsEndpoint('wss://user:secret@workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference', 'websocket')).toContain('must not contain')
+  })
+
+  it('infers HTTP or WebSocket transport from the endpoint protocol', () => {
+    expect(inferAlibabaTtsTransport('https://workspace.cn-beijing.maas.aliyuncs.com/api/v1')).toBe('http')
+    expect(inferAlibabaTtsTransport('wss://workspace.cn-beijing.maas.aliyuncs.com/api-ws/v1/inference', 'http')).toBe('websocket')
+    expect(inferAlibabaTtsTransport('not-a-url', 'http')).toBe('http')
+    expect(inferAlibabaTtsTransport('')).toBe('websocket')
   })
 })

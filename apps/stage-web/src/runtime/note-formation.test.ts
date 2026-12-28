@@ -177,3 +177,53 @@ it('enriches interactive visual observations asynchronously with attributed [Vis
     expect(sent.excerpt).toBe('[Visual] 聊天窗口展示了猫咪惊讶表情包（😮）与恶魔表情包（😈）')
   } finally { runner.setProvider(undefined) }
 })
+
+it('survives rapid ON -> OFF -> ON provider toggles during an in-flight failure without losing the new wake', async () => {
+  const session: ConversationSession = {
+    id: 'rapid', title: '', createdAt: 1, updatedAt: 1,
+    messages: [{ role: 'user', content: '我每天练习钢琴。' }],
+  }
+  const ref = await sourceRef(session.id, 0, session.messages[0]!)
+  let rejectFirstNext!: (err: Error) => void
+  let nextCalls = 0
+  let claimedSecond = false
+  const bridge: NoteFormationBridge = {
+    delivered: vi.fn(async () => {}),
+    flush: vi.fn(async () => {}),
+    next: vi.fn(() => {
+      nextCalls++
+      if (nextCalls === 1) {
+        return new Promise<never>((_resolve, reject) => { rejectFirstNext = reject })
+      }
+      if (!claimedSecond) {
+        claimedSecond = true
+        return Promise.resolve({ id: 'batch-rapid', attempt: 1, sessionId: session.id, refs: [ref] })
+      }
+      return Promise.resolve(null)
+    }),
+    prepare: vi.fn(async (): Promise<NoteFormationContext> => ({
+      speakers,
+      notes: [],
+      evidence: [{ ref, scope: 'current', message: { role: 'user', content: '我每天练习钢琴。' } }],
+    })),
+    submit: vi.fn(async () => {}),
+    fail: vi.fn(async () => {}),
+  }
+  const firstComplete = vi.fn(async () => ({ text: '{"items":[]}' }))
+  const secondComplete = vi.fn(async () => ({ text: '{"items":[]}' }))
+  const runner = createNoteFormation(bridge, () => [session], () => undefined)
+  try {
+    runner.setProvider({ id: 'first', complete: firstComplete })
+    await vi.waitFor(() => expect(nextCalls).toBe(1))
+    // Rapid OFF -> ON while the first epoch's bridge.next() is still pending.
+    runner.setProvider(undefined)
+    runner.setProvider({ id: 'second', complete: secondComplete })
+    rejectFirstNext(new Error('transient worker restart'))
+
+    await vi.waitFor(() => expect(bridge.submit).toHaveBeenCalledWith('batch-rapid', 1, '{"items":[]}'))
+    expect(firstComplete).not.toHaveBeenCalled()
+    expect(secondComplete).toHaveBeenCalledOnce()
+  } finally {
+    runner.setProvider(undefined)
+  }
+})

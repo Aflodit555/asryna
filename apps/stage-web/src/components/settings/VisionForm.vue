@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '../../i18n'
 import { DEFAULT_OPENAI_BASE_URL, DEFAULT_VISION_MODEL, type VisionConfig } from '@aisling/core'
-import { computed, reactive, watch } from 'vue'
+import { computed, onUnmounted, reactive, watch } from 'vue'
 
 import { useSaveFlash } from '../../composables/use-save-flash'
 import SettingsSelect from './SettingsSelect.vue'
@@ -18,6 +18,13 @@ watch(() => manual(settings.config.vision), (next) => {
 const dirty = computed(() => JSON.stringify(draft) !== JSON.stringify(manual(settings.config.vision)))
 
 const isOpenAI = computed(() => draft.providerType === 'openai-compatible')
+watch(() => [draft.providerType, draft.baseUrl, draft.apiKey, draft.model], () => {
+  if (settings.moduleError.vision)
+    settings.moduleError.vision = ''
+})
+onUnmounted(() => {
+  settings.moduleError.vision = ''
+})
 async function save(): Promise<void> {
   if (await settings.saveVision({ ...draft }, settings.saveAndEnable.vision || settings.config.vision.enabled)) flashSaved()
 }

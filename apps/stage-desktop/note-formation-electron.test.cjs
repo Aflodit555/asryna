@@ -66,7 +66,7 @@ test('real Stage delivery through isolated Note Formation, Main, Worker and rest
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'electron-')))
   const resources = path.join(profile, 'resources')
-  fs.cpSync(prepared, resources, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(prepared, resources, { disallowSymlinks: true })
   fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')
   const entry = path.join(resources, 'worker.cjs')
   fs.renameSync(entry, path.join(resources, 'worker-real.cjs'))

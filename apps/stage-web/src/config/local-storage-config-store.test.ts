@@ -43,36 +43,62 @@ it('preserves backend embedding endpoint and model without retaining a duplicate
   expect(raw).not.toContain('must-not-duplicate')
 })
 
-it('defaults missing Memory settings to on and preserves explicit opt-out', async () => {
-  for (const memory of [undefined, {}, { enabled: 'true' }, { enabled: false }, { enabled: true }]) {
+it('defaults missing Memory settings to off and preserves clean post-migration enabled state', async () => {
+  for (const [memory, expected] of [
+    [undefined, false],
+    [{}, false],
+    [{ enabled: 'true' }, false],
+    [{ enabled: false }, false],
+    [{ enabled: true }, true],
+  ] as const) {
     let raw = JSON.stringify({ ...createDefaultPlatformConfig(), memory })
     const store = createLocalStorageConfigStore({ getItem: () => raw, setItem: (_key, text) => { raw = text } })
     const loaded = await store.get()
-    expect(loaded.memory.enabled).toBe(memory?.enabled === undefined || memory.enabled === true)
-    expect(loaded.memory.formationEnabled).toBe(false)
+    expect(loaded.memory.enabled).toBe(expected)
+    expect('formationEnabled' in loaded.memory).toBe(false)
+    expect('noteRecallEnabled' in loaded.memory).toBe(false)
     await store.set(loaded)
-    expect((await store.get()).memory.enabled).toBe(memory?.enabled === undefined || memory.enabled === true)
+    expect((await store.get()).memory.enabled).toBe(expected)
   }
 })
 
-it('restores Formation only with Memory on and persists cleanup of legacy independent opt-in', async () => {
-  for (const enabled of [false, true]) for (const value of [undefined, false, 'true', true]) {
-    let raw = JSON.stringify({ ...createDefaultPlatformConfig(), memory: { enabled, formationEnabled: value } })
-    const loaded = await createLocalStorageConfigStore({ getItem: () => raw, setItem: (_key, text) => { raw = text } }).get()
-    expect(loaded.memory.formationEnabled).toBe(enabled && value === true)
-    expect(loaded.memory.enabled).toBe(enabled)
-    if (!enabled && value === true) expect(JSON.parse(raw).memory.formationEnabled).toBe(false)
+it('migrates legacy Memory sub-switches without silently expanding permissions and strips obsolete keys', async () => {
+  const cases = [
+    { legacy: { enabled: true, formationEnabled: true, noteRecallEnabled: true }, expected: true },
+    { legacy: { enabled: true, formationEnabled: false }, expected: false },
+    { legacy: { enabled: true, formationEnabled: false, noteRecallEnabled: true }, expected: false },
+    { legacy: { enabled: true, formationEnabled: true }, expected: false },
+    { legacy: { enabled: true, formationEnabled: true, noteRecallEnabled: false }, expected: false },
+    { legacy: { enabled: true, noteRecallEnabled: true }, expected: false },
+    { legacy: { enabled: false, formationEnabled: true, noteRecallEnabled: true }, expected: false },
+    { legacy: { enabled: true, formationEnabled: false, organizationEnabled: true, noteRecallEnabled: true }, expected: false },
+  ]
+  for (const item of cases) {
+    let raw = JSON.stringify({ ...createDefaultPlatformConfig(), memory: item.legacy })
+    const store = createLocalStorageConfigStore({ getItem: () => raw, setItem: (_key, text) => { raw = text } })
+    const loaded = await store.get()
+    expect(loaded.memory).toEqual({ enabled: item.expected })
+    expect(JSON.parse(raw).memory).toEqual({ enabled: item.expected })
+    // Reloading after one-shot migration is idempotent.
+    expect((await store.get()).memory).toEqual({ enabled: item.expected })
   }
 })
 
-it('drops the retired organization flag in every runtime and does not translate it into consent', async () => {
-  let raw = JSON.stringify({ ...createDefaultPlatformConfig(), memory: {
-    enabled: true, formationEnabled: false, organizationEnabled: true, noteRecallEnabled: true,
-  } })
-  const storage = { getItem: () => raw, setItem: (_key: string, text: string) => { raw = text } }
-  const updated = await createLocalStorageConfigStore(storage).get()
-  expect(updated.memory).toEqual({ enabled: true, formationEnabled: false, noteRecallEnabled: true })
-  expect(JSON.parse(raw).memory).toEqual(updated.memory)
+it('preserves legacy Desktop Awareness cooldown values above 180s on load while clamping invalid values', async () => {
+  const defaults = createDefaultPlatformConfig()
+  let raw = JSON.stringify({
+    ...defaults,
+    desktopAwareness: { enabled: false, cooldownSeconds: 240, jevApiKey: '' },
+  })
+  const store = createLocalStorageConfigStore({ getItem: () => raw, setItem: (_key, value) => { raw = value } })
+  expect((await store.get()).desktopAwareness.cooldownSeconds).toBe(240)
+
+  let overLimit = JSON.stringify({
+    ...defaults,
+    desktopAwareness: { enabled: false, cooldownSeconds: 600, jevApiKey: '' },
+  })
+  const clampedStore = createLocalStorageConfigStore({ getItem: () => overLimit, setItem: (_key, value) => { overLimit = value } })
+  expect((await clampedStore.get()).desktopAwareness.cooldownSeconds).toBe(300)
 })
 
 it('ignores old short-term context flags and derives short-term context only after the current agreement', async () => {

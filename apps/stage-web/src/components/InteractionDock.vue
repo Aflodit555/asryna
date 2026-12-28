@@ -86,7 +86,7 @@ function onSend(text: string): void {
 </template>
 
 <style scoped>
-.dock { display: flex; flex-direction: column; flex: none; gap: .75rem; width: clamp(392px, 45vw, 500px); min-width: 0; min-height: 0; overflow: hidden; padding: 0 1.5rem 1.5rem }
-.input-row { display: flex; align-items: flex-end; gap: .5rem }
-.reply-status { margin: 0; color: var(--muted); font-size: .875rem }
+.dock { display: flex; flex-direction: column; flex: none; gap: var(--space-3); width: clamp(392px, 45vw, 500px); min-width: 0; min-height: 0; overflow: hidden; padding: var(--space-4) var(--space-6) var(--space-5) }
+.input-row { display: flex; align-items: flex-end; gap: var(--space-2); padding-bottom: 2px }
+.reply-status { margin: 0; color: var(--color-ink-muted); font-size: .85rem; font-weight: 600 }
 </style>

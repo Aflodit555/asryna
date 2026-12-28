@@ -108,3 +108,34 @@ test('preload preserves the desktop write result without paths or content', () =
   response = null; assert.equal(bridge.storage.getItem('key'), null)
   response = 'stored'; assert.equal(bridge.storage.getItem('key'), 'stored')
 })
+
+test('readStoredConfig migrates inconsistent legacy Memory flags safely in main process before renderer reload', () => {
+  const f = fixture()
+  const cases = [
+    [{ enabled: true, formationEnabled: false, noteRecallEnabled: true }, false],
+    [{ enabled: true, formationEnabled: true }, false],
+    [{ enabled: true, formationEnabled: true, noteRecallEnabled: true }, true],
+    [{ enabled: true }, true],
+    [{ enabled: false }, false],
+  ]
+  for (const [memory, expected] of cases) {
+    f.files.set(f.file, JSON.stringify({ 'aisling.config.v1': JSON.stringify({ memory }) }))
+    const config = f.api.readStoredConfig()
+    assert.equal(config.memory.enabled, expected)
+    assert.equal('formationEnabled' in config.memory, false)
+    assert.equal('noteRecallEnabled' in config.memory, false)
+  }
+
+  // Durable startup migration persists cleaned config to disk idempotently while preserving companion keys.
+  f.files.set(f.file, JSON.stringify({
+    'aisling.conversations.v1': '{"sessions":[]}',
+    'aisling.config.v1': JSON.stringify({
+      memory: { enabled: true, formationEnabled: false, noteRecallEnabled: true, obsidianMirror: { enabled: true, vault: 'D:\\Vault' } },
+    }),
+  }))
+  assert.equal(f.api.migrateStoredConfig(), true)
+  const persisted = JSON.parse(JSON.parse(f.files.get(f.file))['aisling.config.v1'])
+  assert.deepEqual(persisted.memory, { enabled: false, obsidianMirror: { enabled: true, vault: 'D:\\Vault' } })
+  assert.equal(JSON.parse(f.files.get(f.file))['aisling.conversations.v1'], '{"sessions":[]}')
+  assert.equal(f.api.migrateStoredConfig(), false)
+})

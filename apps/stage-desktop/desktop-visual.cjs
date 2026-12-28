@@ -1,6 +1,5 @@
 const { spawn } = require('node:child_process')
 const { createInterface } = require('node:readline')
-const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { nativeCaptureTime } = require('./desktop-activity.cjs')
 
@@ -13,7 +12,12 @@ const USER_WINDOW_FAILURES = new Set(['handoff-missing', 'handoff-expired', 'win
 /** @typedef {{sequence:number,targetHwnd:string,ownerPid:number,capturedAt:number,title:string,sourceStamp:string,geometry:string,text:string,foreground:boolean}} WindowReading */
 /** @typedef {Omit<VisualFrame, 'grid'|'jpeg'> & {jpeg:Uint8Array<ArrayBuffer>}} UserVisualFrame */
 /** @typedef {WindowReading & {app:string, frame?:UserVisualFrame}} UserWindowReading */
-function createDesktopVisual() {
+/** @param {{ executable?: string | (() => string) }} [options] */
+function createDesktopVisual(options = {}) {
+  /** @returns {string} */
+  const resolveExecutable = () => typeof options.executable === 'function'
+    ? options.executable()
+    : (options.executable ?? require('./desktop-resources.cjs').resolveDesktopResources().windowCaptureExecutable)
   let enabled = false
   let sequence = 0
   /** @type {import('node:child_process').ChildProcessWithoutNullStreams | undefined} */
@@ -54,11 +58,9 @@ function createDesktopVisual() {
   }
 
   function start() {
-    const executable = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    const command = `Add-Type -Path $env:AISLING_WINDOW_CAPTURE_CODE -ReferencedAssemblies System.Drawing,UIAutomationClient,UIAutomationTypes,WindowsBase -ErrorAction Stop; [AislingWindowCapture]::Run(${process.pid})`
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(SystemRoot|WINDIR|TEMP|TMP|PATH|ComSpec)$/i.test(name)))
-    const current = child = spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(command, 'utf16le').toString('base64')], {
-      windowsHide: true, env: { ...env, AISLING_WINDOW_CAPTURE_CODE: path.join(__dirname, 'window-capture.cs') },
+    const current = child = spawn(resolveExecutable(), [String(process.pid)], {
+      windowsHide: true, env,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     workerId = randomUUID()

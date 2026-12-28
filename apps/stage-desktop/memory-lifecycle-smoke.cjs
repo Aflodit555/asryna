@@ -37,16 +37,18 @@ const timer = setTimeout(() => app.exit(2), 50000)
       const pinia=document.querySelector('#app').__vue_app__.config.globalProperties.$pinia,stage=pinia._s.get('stage'),settings=pinia._s.get('settings');let finish,calls=0
       const until=async fn=>{for(let i=0;i<1000;i++){if(fn())return;await new Promise(r=>setTimeout(r,10))}throw Error('Current Formation deletion timeout')}
       settings.activeChatProvider={id:'deferred-note',complete:async request=>request.messages[0].content.startsWith('Note-only Formation')?(calls++,new Promise(r=>{finish=r})):{text:'合成回复。'}}
-      await settings.setMemoryFormationEnabled(true);stage.newConversation();const id=stage.activeSessionId
+      await settings.setMemoryEnabled(true);stage.newConversation();const id=stage.activeSessionId
       stage.send('灯塔 inflight-private 观察。');await until(()=>!stage.sending)
       await window.aislingDesktop.noteFormation.flush(id);stage.wakeFormation();await until(()=>calls===1)
       stage.deleteSession(id);finish({text:'{"items":[]}'})
       await until(()=>!JSON.parse(window.aislingDesktop.storage.getItem('aisling.conversations.v1')).sessions.some(s=>s.id===id))
-      await settings.setMemoryFormationEnabled(false)
+      await settings.setMemoryEnabled(false)
+      const disabledRecall=(await window.aislingDesktop.noteRecall.snapshot()).reason==='disabled'
       const status=await window.aislingDesktop.noteReview.list()
-      return{id,calls,lateOutputIgnored:status.formation.batches.every(b=>!['running','settling'].includes(b.status)),sourceDeleted:!JSON.parse(window.aislingDesktop.storage.getItem('aisling.conversations.v1')).sessions.some(s=>s.id===id)}
+      await settings.setMemoryEnabled(true)
+      return{id,calls,disabledRecall,lateOutputIgnored:status.formation.batches.every(b=>!['running','settling'].includes(b.status)),sourceDeleted:!JSON.parse(window.aislingDesktop.storage.getItem('aisling.conversations.v1')).sessions.some(s=>s.id===id)}
     })()`)
-    assert.equal(inflight.calls, 1); assert(inflight.lateOutputIgnored && inflight.sourceDeleted)
+    assert.equal(inflight.calls, 1); assert(inflight.disabledRecall && inflight.lateOutputIgnored && inflight.sourceDeleted)
     assert(!JSON.parse(fs.readFileSync(path.join(profile, 'note-formation-jobs.v1.json'), 'utf8')).batches.some(b => b.sessionId === inflight.id))
     assert.equal(await js("window.aislingDesktop.storage.setItem('aisling.conversations.v1',JSON.stringify({sessions:JSON.parse(window.aislingDesktop.storage.getItem('aisling.conversations.v1')).sessions.filter(s=>s.id!=='source-a')}))"), true)
   }

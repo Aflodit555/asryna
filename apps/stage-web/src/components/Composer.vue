@@ -41,14 +41,67 @@ function submit(): void {
 </template>
 
 <style scoped>
-.composer { display: flex; flex: 1; align-items: flex-end; gap: .5rem; min-width: 0 }
-/* Pill field: one line matches the 2.5rem round buttons; it grows with the draft up to five lines, then scrolls.
-   The inset is a transparent border and the hairline is an inset outline, so scrolled text clips inside the pill instead of running into its rule. */
-textarea { flex: 1; min-width: 0; field-sizing: content; min-height: 2.5rem; max-height: 7.5rem; resize: none; overflow-y: auto; padding: .125rem .5rem; border: .5rem solid transparent; border-radius: 1.25rem; outline: 1px solid var(--rule); outline-offset: -1px; font: inherit; line-height: 1.25rem; color: inherit; background: var(--field); transition: outline-color .15s }
-textarea:hover, textarea:focus { outline-color: var(--muted) }
-/* Narrow docks: the placeholder wraps and only its first line shows, so it clips at a word, never mid-glyph. */
-textarea::placeholder { color: var(--muted); max-height: 1.25rem; overflow: hidden }
-textarea:disabled { opacity: .6; cursor: not-allowed }
-.send { color: var(--fg); background: var(--tonal); border-color: transparent }
-.send:not(:disabled):hover { background: var(--tonal-strong) }
+.composer {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+textarea {
+  flex: 1;
+  min-width: 0;
+  field-sizing: content;
+  min-height: 36px;
+  max-height: 7.5rem;
+  resize: none;
+  overflow-y: auto;
+  padding: 7px 12px;
+  border: var(--border-solid);
+  border-radius: var(--radius-sm);
+  outline: none;
+  font: inherit;
+  line-height: 1.35;
+  color: var(--color-ink);
+  background: var(--color-composer-bg, var(--color-surface));
+  box-shadow: var(--shadow-hard-xs);
+}
+
+textarea:hover {
+  background: var(--color-composer-hover-bg, var(--color-surface-elevated));
+}
+
+textarea:focus {
+  background: var(--color-composer-bg, var(--color-surface));
+  border-color: var(--color-focus, var(--color-border));
+  box-shadow: var(--shadow-composer-focus, var(--shadow-hard-accent));
+}
+
+/* Narrow docks: keep placeholder clean on one line */
+textarea::placeholder {
+  color: var(--color-ink-subtle);
+  max-height: 1.35em;
+  overflow: hidden;
+}
+
+textarea:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.send {
+  color: var(--color-input-icon, var(--color-accent-ink));
+  background: var(--color-send-bg, var(--color-accent));
+}
+
+.send:not(:disabled):hover {
+  color: var(--color-input-icon, var(--color-accent-ink));
+  background: var(--color-send-hover-bg, var(--color-accent-hover));
+}
+
+.send:disabled {
+  background: var(--color-bg-subtle);
+  color: var(--color-ink-muted);
+}
 </style>

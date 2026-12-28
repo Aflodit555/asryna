@@ -53,25 +53,68 @@ async function fixture({ diagnostics = false, snapshot, formationBridge }: {
     target: (nextTitle: string, nextText: string) => { title = nextTitle; text = nextText } }
 }
 
-it('forwards only delivered interactions to current Note Formation and keeps Memory off effective', async () => {
+it('forwards delivered interactions to Note Formation and stops cleanly when Memory is turned off', async () => {
   const bridge: NoteFormationBridge = { delivered: vi.fn(async () => {}), flush: vi.fn(async () => {}), next: vi.fn(async () => null),
     prepare: vi.fn(async () => { throw Error('No synthetic work was claimed') }), submit: vi.fn(async () => {}), fail: vi.fn(async () => {}) }
   const { stage, settings, send, complete } = await fixture({ formationBridge: bridge })
   complete.mockResolvedValue({ text: 'Synthetic delivered reply.' })
   try {
     await send(); expect(bridge.delivered).not.toHaveBeenCalled()
-    await settings.setMemoryFormationEnabled(true); await send()
+    await settings.setMemoryEnabled(true); await send()
     await vi.waitFor(() => expect(bridge.delivered).toHaveBeenCalledWith(stage.activeSessionId, [2, 3]))
     await settings.setMemoryEnabled(false); vi.mocked(bridge.delivered).mockClear(); await send()
     expect(bridge.delivered).not.toHaveBeenCalled()
-    await settings.setMemoryEnabled(true); await settings.setMemoryFormationEnabled(true)
+    await settings.setMemoryEnabled(true)
     complete.mockRejectedValueOnce(Error('Synthetic failed response')); await send()
     expect(bridge.delivered).not.toHaveBeenCalled()
     expect(bridge.submit).not.toHaveBeenCalled()
   } finally { stage.$dispose() }
 })
 
-it('combines current Note v2 with Raw, rejecting stale sources and preserving Raw on Note timeouts', async () => {
+it('aborts an in-flight async Formation task when Memory is disabled without submitting late output', async () => {
+  let aborted = false
+  let claimed = false
+  let bridge!: NoteFormationBridge
+  const f = await fixture({
+    formationBridge: {
+      delivered: vi.fn(async () => {}),
+      flush: vi.fn(async () => {}),
+      next: vi.fn(async () => {
+        if (claimed) return null
+        claimed = true
+        const ref = await sourceRef(f.old.id, 0, f.old.messages[0]!)
+        return { id: 'batch-1', attempt: 1, sessionId: f.old.id, refs: [ref] }
+      }),
+      prepare: vi.fn(async () => {
+        const ref = await sourceRef(f.old.id, 0, f.old.messages[0]!)
+        return {
+          notes: [],
+          speakers: { user: { subject: 'profile-user', prefix: 'User' }, assistant: { subject: 'character-asryna', prefix: 'Asryna' } },
+          evidence: [{ ref, message: { role: f.old.messages[0]!.role, content: f.old.messages[0]!.content ?? '' }, scope: 'current' as const }],
+        }
+      }),
+      submit: vi.fn(async () => {}),
+      fail: vi.fn(async () => {}),
+    },
+  })
+  bridge = window.aislingDesktop!.noteFormation!
+  f.complete.mockImplementation((request: ChatCompletionRequest) => new Promise((_resolve, reject) => {
+    request.signal?.addEventListener('abort', () => {
+      aborted = true
+      reject(new Error('aborted'))
+    }, { once: true })
+  }))
+  try {
+    await f.settings.setMemoryEnabled(true)
+    await vi.waitFor(() => expect(f.complete).toHaveBeenCalledTimes(1))
+    await f.settings.setMemoryEnabled(false)
+    await vi.waitFor(() => expect(aborted).toBe(true))
+    await vi.waitFor(() => expect(bridge.fail).toHaveBeenCalledWith('batch-1', 1, 'cancelled'))
+    expect(bridge.submit).not.toHaveBeenCalled()
+  } finally { f.stage.$dispose() }
+})
+
+it('combines current Note v2 with Raw when Memory is enabled, rejecting stale sources and preserving Raw on Note timeouts', async () => {
  const snapshot=vi.fn<NoteV2RecallBridge['snapshot']>()
  const {stage,old,complete,settings,send}=await fixture({snapshot})
  const evidence=await sourceRef(old.id,0,old.messages[0]!)
@@ -79,8 +122,8 @@ it('combines current Note v2 with Raw, rejecting stale sources and preserving Ra
  snapshot.mockResolvedValue({reason:'ready',version:'v1',notes:[{note,grounds:{evidence:[evidence]}},
   {note:{...note,id:'stale',content:'纸舟票根 PDF 过期候选'},grounds:{evidence:[{...evidence,digest:'a'.repeat(64)}]}}]})
  const request=()=>JSON.stringify(complete.mock.calls.at(-1)![0])
- await send();expect(snapshot).not.toHaveBeenCalled();expect(request()).toContain('[Cross-session recall evidence]')
- stage.newConversation();await settings.setNoteRecallEnabled(true);await send()
+ await send();expect(snapshot).not.toHaveBeenCalled();expect(request()).not.toContain('[Cross-session recall evidence]')
+ stage.newConversation();await settings.setMemoryEnabled(true);await send()
  expect(request()).toContain(note.content);expect(request()).not.toContain('过期候选');expect(request()).toContain('[Cross-session recall evidence]')
  snapshot.mockImplementation(()=>new Promise(()=>{}));await send()
  expect(request()).not.toContain(note.content);expect(request()).toContain('[Cross-session recall evidence]')
@@ -88,15 +131,16 @@ it('combines current Note v2 with Raw, rejecting stale sources and preserving Ra
  stage.$dispose()
 })
 
-it('ignores an obsolete Reflection bridge and keeps Memory off independent from Formation', async () => {
+it('ignores an obsolete Reflection bridge and keeps Memory off effective', async () => {
  const {stage,settings,complete,send}=await fixture({diagnostics:true})
  const read=vi.fn(()=>({ok:true,value:'NEVER-INJECT-ARCHIVED-REFLECTION'})),write=vi.fn()
  vi.stubGlobal('window',{...window,aislingDesktop:{...window.aislingDesktop,reflectionStorage:{read,write}}})
+ await settings.setMemoryEnabled(true)
  await send();expect(JSON.stringify(complete.mock.calls.at(-1)![0])).toContain('[Cross-session recall evidence]')
  expect(JSON.stringify(complete.mock.calls.at(-1)![0])).not.toContain('NEVER-INJECT-ARCHIVED-REFLECTION')
  await settings.setMemoryEnabled(false);await send()
  expect(JSON.stringify(complete.mock.calls.at(-1)![0])).not.toContain('[Cross-session recall evidence]')
- expect(read).not.toHaveBeenCalled();expect(write).not.toHaveBeenCalled();expect(settings.config.memory.formationEnabled).toBe(false)
+ expect(read).not.toHaveBeenCalled();expect(write).not.toHaveBeenCalled()
  stage.$dispose()
 })
 
@@ -113,30 +157,28 @@ it('disables thinking for the current ordinary-chat route without changing saved
   }
 })
 
-it('uses the submission snapshot without another storage read for recall in all three switch combinations', async () => {
+it('uses the submission snapshot without another storage read for recall across Memory off and on', async () => {
   const { stage, settings, complete, send, diagnosticRecords } = await fixture({ diagnostics: true })
   await settings.setMemoryEnabled(false); await send() // Give the session its title before counting reads.
   const readsAtProvider: number[] = []
   const read = vi.spyOn(window.localStorage, 'getItem')
   complete.mockImplementation(async () => { readsAtProvider.push(read.mock.calls.length); return { text: '' } })
-  for (const [memory, reflection] of [[false, false], [true, false], [true, true]]) {
-    await settings.setMemoryEnabled(memory!)
-    await settings.setMemoryFormationEnabled(reflection!)
+  for (const memory of [false, true]) {
+    await settings.setMemoryEnabled(memory)
     read.mockClear(); diagnosticRecords.length = 0
     await send()
-    expect(settings.config.memory.formationEnabled).toBe(reflection)
     expect(JSON.stringify(complete.mock.calls.at(-1)![0]).includes('[Cross-session recall evidence]')).toBe(memory)
     expect(diagnosticRecords.filter(r => r.type === 'context-assembled')).toHaveLength(1)
     expect(diagnosticRecords.find(r => r.type === 'context-assembled')?.recallIncluded).toBe(memory)
   }
   expect(readsAtProvider[1]).toBe(readsAtProvider[0])
-  expect(readsAtProvider[2]).toBe(readsAtProvider[0])
-  expect(complete).toHaveBeenCalledTimes(4)
+  expect(complete).toHaveBeenCalledTimes(3)
   stage.$dispose()
 })
 
 it('does not recall removed sessions when external storage no longer contains the active session', async () => {
-  const { stage, data, complete, send } = await fixture()
+  const { stage, settings, data, complete, send } = await fixture()
+  await settings.setMemoryEnabled(true)
   const removed = JSON.stringify({ sessions: [], activeId: null })
   data.set('aisling.conversations.v1', removed)
   await send()
@@ -148,7 +190,7 @@ it('does not recall removed sessions when external storage no longer contains th
 it('reads another session only when enabled on user turns, stops on deletion and never saves evidence', async () => {
   const { stage, store, old, complete, send, data } = await fixture()
   const clock = vi.spyOn(Date, 'now').mockReturnValue(1000)
-  expect(stage.memoryRecallEnabled).toBe(true)
+  expect(stage.memoryRecallEnabled).toBe(false)
   await useSettingsStore().setMemoryEnabled(false)
   await send(); const baseline = complete.mock.calls.at(-1)![0]
   expect(JSON.stringify(baseline)).not.toContain('[Cross-session recall evidence]')

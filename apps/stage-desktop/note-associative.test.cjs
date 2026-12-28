@@ -164,8 +164,8 @@ test('closing Formation or editing a source during an embedding request cannot p
 })
 
 test('missing Vector extension falls back to persisted exact Cosine without another database',native,async()=>{
-  const f=fixture(),ids=await f.seed(),copied=path.join(f.profile,'resources');fs.cpSync(resources,copied,{recursive:true})
-  const file=path.join(copied,'adapter.cjs');fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace("await query('LOAD vector')","throw new Error('injected-extension-unavailable')"))
+  const f=fixture(),ids=await f.seed(),copied=path.join(f.profile,'resources');require('./desktop-resources.cjs').copyTreeSync(resources, copied, {disallowSymlinks:true})
+  fs.renameSync(path.join(copied, '.lbdb'), path.join(copied, '.lbdb-unavailable'))
   const store=f.admin(copied);try{await store.open();for(const id of ids){const note=await store.getNoteV2(id);await store.putEmbedding({...embeddingIdentity(note,config),embedding:vector()})}
     const result=await store.searchEmbeddings({modelId:config.modelId,projectionVersion:1,embedding:vector()})
     assert.equal(result.mode,'exact');assert.equal(result.hits.length,3);assert(result.complete)

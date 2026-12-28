@@ -19,7 +19,7 @@ function change(event: Event) {
   <div class="module-toggle">
     <label class="toggle-line">
       <span>{{ t(label) }}</span>
-      <input type="checkbox" role="switch" :checked="enabled" :disabled="disabled" @change="change">
+      <input type="checkbox" role="switch" class="pop-switch" :checked="enabled" :disabled="disabled" @change="change">
     </label>
     <p v-if="status || (attempted && unavailable && !enabled)" class="toggle-note" role="status">{{ t(status || unavailable || '') }}</p>
   </div>

@@ -227,7 +227,7 @@ async function fixture({ visual = false, images = true, authorized = true, enabl
   const stage = useStageStore()
   if (enabled) await stage.setDesktopAwarenessEnabled(true)
   Object.assign(settings.config.desktopAwareness, { visualEnabled: visual, desktopChatEnabled: authorized })
-  await settings.setMemoryFormationEnabled(true)
+  await settings.setMemoryEnabled(true)
   const speech = useSpeechStore()
   const settled = () => vi.waitFor(() => expect(stage.sending).toBe(false), { interval: 5 })
   const send = async (text = desktopQuestion) => { stage.send(text); await settled() }
@@ -489,7 +489,6 @@ describe('P2 Tool-Calling Desktop & Media Perception', () => {
     try {
       const f = await fixture({ visual: true, images: true, endpoint })
       await f.settings.setMemoryEnabled(true)
-      await f.settings.setMemoryFormationEnabled(true)
       f.settings.config.memory.observation = {
         version: 2,
         id: '11111111-1111-4111-8111-111111111111',

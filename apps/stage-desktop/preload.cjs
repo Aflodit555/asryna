@@ -38,6 +38,18 @@ contextBridge.exposeInMainWorld('aislingDesktop', {
     },
   } : {}),
   getMode: () => ipcRenderer.invoke('aisling:mode:get'),
+  enterDesktopMode: () => ipcRenderer.send('aisling:desktop-mode:enter'),
+  windowControls: {
+    getState: () => ipcRenderer.invoke('aisling:window:state'),
+    minimize: () => ipcRenderer.send('aisling:window:minimize'),
+    toggleMaximize: () => ipcRenderer.send('aisling:window:toggle-maximize'),
+    close: () => ipcRenderer.send('aisling:window:close'),
+    onStateChange: callback => {
+      const listener = (_event, state) => callback(state)
+      ipcRenderer.on('aisling:window-state', listener)
+      return () => ipcRenderer.removeListener('aisling:window-state', listener)
+    },
+  },
   workspaceFiles: {
     status: () => ipcRenderer.invoke('aisling:workspace:status'),
     setRoot: dir => ipcRenderer.invoke('aisling:workspace:set-root', dir),

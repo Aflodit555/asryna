@@ -260,7 +260,7 @@ test('database error after commit is recovered by the original Receipt; fail/dup
   // Keep the background organizer from settling the injected fault before the explicit retry assertions.
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const f = fixture(), copied = path.join(f.profile, 'resources'), marker = path.join(f.profile, 'committed')
-  fs.cpSync(resources, copied, { recursive: true })
+  require('./desktop-resources.cjs').copyTreeSync(resources, copied, { disallowSymlinks: true })
   fs.renameSync(path.join(copied, 'worker.cjs'), path.join(copied, 'worker-real.cjs'))
   fs.writeFileSync(path.join(copied, 'worker.cjs'), `
 const fs = require('node:fs'), send = process.stdout.write.bind(process.stdout)

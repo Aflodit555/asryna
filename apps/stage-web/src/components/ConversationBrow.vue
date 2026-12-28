@@ -75,19 +75,19 @@ function formatTime(timestamp: number): string {
 
 <style scoped>
 .brow { position: relative }
-.trigger { display: flex; align-items: center; gap: .25rem; max-width: 100%; padding: .4rem .5rem; margin-left: -.5rem; border: none; border-radius: 4px; background: none; color: var(--muted); font-weight: 500; transition: color .15s }
-/* The trigger sits flush with the dock's clipped top edge: draw the ring inside it. */
+.trigger { display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 10px; border: var(--border-solid); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-ink); font-weight: 700; font-size: .88rem; box-shadow: var(--shadow-hard-xs); transition: transform var(--motion-snap) var(--ease-snap) }
 .trigger:focus-visible { outline-offset: -2px }
-.trigger:hover, .trigger[aria-expanded="true"] { color: var(--fg) }
+.trigger:hover, .trigger[aria-expanded="true"] { background: var(--color-surface-hover) }
+.trigger:active { transform: translate(var(--press-x), var(--press-y)); box-shadow: var(--shadow-hard-none) }
 .trigger svg { flex: none }
 .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.menu { position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 20; display: flex; flex-direction: column; max-height: min(60vh, 400px); overflow: hidden auto; padding: .25rem }
-.item { display: flex; align-items: center; gap: .75rem; padding: .5rem .75rem; border-radius: 6px; cursor: pointer; transition: background .15s }
-.item:hover { background: var(--hover) }
-.item.active { background: var(--tonal) }
+.menu { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; display: flex; flex-direction: column; gap: 2px; max-height: min(60vh, 400px); overflow: hidden auto; padding: var(--space-1) }
+.item { display: flex; align-items: center; gap: .75rem; padding: 7px 10px; border: var(--border-w) solid transparent; border-radius: var(--radius-xs); cursor: pointer }
+.item:hover { background: var(--color-surface-hover); border-color: var(--color-border) }
+.item.active { background: var(--color-accent-soft); color: var(--color-accent-soft-ink, var(--color-accent-ink)); border-color: var(--color-border); font-weight: 700 }
 .item-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.time { flex: none; color: var(--muted); font-size: .75rem; font-variant-numeric: tabular-nums }
-.delete { flex: none; width: 1.75rem; height: 1.75rem; margin: -.25rem 0; display: flex; align-items: center; justify-content: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--muted); opacity: 0; transition: opacity .15s, background .15s, color .15s }
+.time { flex: none; color: var(--color-ink-muted); font-family: var(--font-mono); font-size: .74rem; font-variant-numeric: tabular-nums }
+.delete { flex: none; width: 26px; height: 26px; margin: -4px 0; display: flex; align-items: center; justify-content: center; padding: 0; border: 1px solid transparent; border-radius: var(--radius-xs); background: none; color: var(--color-ink-muted); opacity: 0 }
 .item:hover .delete, .delete:focus-visible { opacity: 1 }
-.delete:hover { color: var(--fg); background: var(--hover) }
+.delete:hover { color: var(--color-danger); background: var(--color-danger-soft); border-color: var(--color-danger) }
 </style>

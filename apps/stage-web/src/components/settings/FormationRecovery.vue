@@ -25,9 +25,9 @@ const reasons: Record<string, string> = {
 </template>
 
 <style scoped>
-.formation-recovery { margin-top: 1rem; color: var(--muted); font-size: .85rem; }
-summary { cursor: pointer; }
-.recovery-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 42px; border-top: 1px solid var(--rule); padding-block: .35rem; }
+.formation-recovery { margin-top: var(--space-4); color: var(--color-ink-muted); font-size: .85rem; }
+summary { cursor: pointer; font-weight: 600; }
+.recovery-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--field-height); border-top: var(--border-soft); padding-block: .35rem; }
 .recovery-row:first-of-type { margin-top: .5rem; }
 .recovery-row .btn { flex: none; }
 </style>

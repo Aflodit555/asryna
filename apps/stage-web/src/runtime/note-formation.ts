@@ -193,13 +193,15 @@ export function createNoteFormation(bridge: NoteFormationBridge, getSessions: ()
       while (provider && requested) {
         requested = false
         const ticket = epoch, selected = provider
-        while (ticket === epoch) {
-          const job = await bridge.next(!isChatBusy())
-          if (!job) break
-          await generate(job, selected, ticket)
-        }
+        try {
+          while (ticket === epoch) {
+            const job = await bridge.next(!isChatBusy())
+            if (!job) break
+            await generate(job, selected, ticket)
+          }
+        } catch { /* Main persists unfinished work and checks receipts on the next wake. */ }
       }
-    } catch { /* Main persists unfinished work and checks receipts on the next wake. */ }
+    }
     finally { pumping = false }
   }
 

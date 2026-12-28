@@ -56,12 +56,12 @@ async function onChange(event: Event): Promise<void> {
 
 <style scoped>
 /* Column that grows upward from the button: the row keeps its bottom line and the message list gives up the height.
-   Width stays one button wide; the preview and error overflow into the empty space above the other round buttons. */
-.image-input { display: flex; flex-direction: column; align-items: flex-start; gap: .5rem; flex: none; width: 2.5rem }
-.preview { position: relative; width: max-content; animation: rise .2s var(--ease) }
-.preview img { display: block; max-width: 160px; max-height: 120px; border: 1px solid var(--rule); border-radius: 6px }
-.remove { position: absolute; top: -.5rem; right: -.5rem; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; padding: 0; border: 1px solid var(--rule); border-radius: 50%; background: var(--bg); color: var(--fg); transition: background .15s, transform .1s }
-.remove:hover { background: var(--tonal) }
-.remove:active { transform: scale(.94) }
-.error { width: max-content; max-width: 20rem; font-size: .75rem; color: var(--danger) }
+   Width stays one button wide; the preview and error overflow into the empty space above the other buttons. */
+.image-input { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); flex: none; width: 36px }
+.preview { position: relative; width: max-content; animation: pop-in var(--motion-fast) var(--ease-snap) }
+.preview img { display: block; max-width: 160px; max-height: 120px; border: var(--border-solid); border-radius: var(--radius-sm); box-shadow: var(--shadow-hard-xs) }
+.remove { position: absolute; top: -8px; right: -8px; width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; padding: 0; border: var(--border-solid); border-radius: var(--radius-xs); background: var(--color-surface); color: var(--color-ink); box-shadow: var(--shadow-hard-xs); transition: transform var(--motion-snap) var(--ease-snap) }
+.remove:hover { background: var(--color-danger-soft); color: var(--color-danger) }
+.remove:active { transform: translate(1px, 1px); box-shadow: var(--shadow-hard-none) }
+.error { width: max-content; max-width: 20rem; font-size: .75rem; color: var(--color-danger) }
 </style>

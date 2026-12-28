@@ -1,9 +1,10 @@
-const { protocol, net } = require('electron')
+const { app, protocol, net } = require('electron')
 const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { existsSync, statSync } = require('node:fs')
 const { Readable, PassThrough } = require('node:stream')
-const { handleAlibabaTts } = require('../stage-web/relay/alibaba-tts.cjs')
+const { handleAlibabaTts } = require('./relay/alibaba-tts.cjs')
+const { resolveDesktopResources } = require('./desktop-resources.cjs')
 
 /**
  * Production Stage loader. Instead of `file://` (which has no origin and would
@@ -15,10 +16,13 @@ const { handleAlibabaTts } = require('../stage-web/relay/alibaba-tts.cjs')
  */
 const SCHEME = 'aisling'
 const HOST = 'stage'
-const STAGE_DIST = path.join(__dirname, '..', 'stage-web', 'dist')
 
-function isBuiltRendererAvailable() {
-  return existsSync(path.join(STAGE_DIST, 'index.html'))
+function resolveStageDist() {
+  return resolveDesktopResources({ isPackaged: Boolean(app?.isPackaged) }).stageDistDir
+}
+
+function isBuiltRendererAvailable(stageDist = resolveStageDist()) {
+  return existsSync(path.join(stageDist, 'index.html'))
 }
 
 function buildStageUrl() {
@@ -40,14 +44,16 @@ function registerStageScheme() {
   ])
 }
 
-function resolveAssetPath(requestUrl) {
+function resolveAssetPath(requestUrl, stageDist = resolveStageDist()) {
   const url = new URL(requestUrl)
   let pathname = decodeURIComponent(url.pathname)
   if (pathname === '' || pathname === '/')
     pathname = '/index.html'
   const relative = pathname.replace(/^\/+/, '')
-  const filePath = path.normalize(path.join(STAGE_DIST, relative))
-  if (!filePath.startsWith(STAGE_DIST))
+  const root = path.resolve(stageDist)
+  const filePath = path.resolve(root, relative)
+  const rel = path.relative(root, filePath)
+  if (rel.startsWith('..') || path.isAbsolute(rel))
     return undefined
   return filePath
 }
@@ -69,10 +75,11 @@ async function handleStageRequest(request) {
         return new Response('Could not reach DuckDuckGo Lite.', { status: 502 })
       }
     }
-    let filePath = resolveAssetPath(request.url)
+    const stageDist = resolveStageDist()
+    let filePath = resolveAssetPath(request.url, stageDist)
     if (!filePath || !existsSync(filePath) || statSync(filePath).isDirectory()) {
       // Unknown paths fall back to the SPA shell so client-side routes work.
-      filePath = path.join(STAGE_DIST, 'index.html')
+      filePath = path.join(stageDist, 'index.html')
     }
     return net.fetch(pathToFileURL(filePath).toString())
   }
@@ -118,7 +125,9 @@ function registerStageProtocol() {
 module.exports = {
   SCHEME,
   HOST,
-  STAGE_DIST,
+  get STAGE_DIST() { return resolveStageDist() },
+  resolveStageDist,
+  resolveAssetPath,
   isBuiltRendererAvailable,
   buildStageUrl,
   registerStageScheme,

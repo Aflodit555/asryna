@@ -44,7 +44,7 @@ const finish = () => { clearTimeout(deadline); console.log('p4-smoke:' + phase);
   assert.equal(await js('Boolean(window.aislingDesktop.memoryMigration || window.aislingDesktop.memoryOrganization || window.aislingDesktop.reflectionStorage)'), false)
   assert.equal(await js('Boolean(window.aislingDesktop.noteFormation && window.aislingDesktop.noteRecall)'), true)
   assert.equal(await js("Boolean(document.querySelector('#migration-title'))"), false)
-  await waitFor("document.querySelector('.settings-module h2')?.textContent.trim() === " + JSON.stringify(phase === 'v2' ? '记忆' : 'Memory'), 'Localized Memory did not render')
+  await waitFor("(document.querySelector('.settings-module h2 .dossier-tab-name') ?? document.querySelector('.settings-module h2'))?.textContent.trim() === " + JSON.stringify(phase === 'v2' ? '记忆' : 'Memory'), 'Localized Memory did not render')
   if (phase === 'v2') {
     const competing = await promisify(execFile)(process.execPath, [__filename, 'lock', profile, resources], {
       windowsHide: true, timeout: 20_000, env: { ...process.env, AISLING_DEV: '' },
@@ -58,7 +58,7 @@ const finish = () => { clearTimeout(deadline); console.log('p4-smoke:' + phase);
     assert.deepEqual(JSON.parse(fs.readFileSync(path.join(profile, 'aisling-reflections.v1.json'), 'utf8')).reflections, [])
     for (const [route, heading] of [['consciousness', 'LLM'], ['speech', 'TTS']]) {
       await web.loadURL(stageUrl + '/settings/' + route)
-      await waitFor("document.querySelector('.settings-module h2')?.textContent.trim() === " + JSON.stringify(heading), route + ' did not render')
+      await waitFor("(document.querySelector('.settings-module h2 .dossier-tab-name') ?? document.querySelector('.settings-module h2'))?.textContent.trim() === " + JSON.stringify(heading), route + ' did not render')
     }
   }
   finish()

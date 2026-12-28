@@ -16,7 +16,6 @@ const stage = useStageStore()
 const presentation = usePresentationStore()
 const composerStyle = ref({ left: '50%', width: '320px' })
 const bubbleStyle = ref<Record<string, string>>({})
-const speechBubble = ref<InstanceType<typeof SpeechBubble>>()
 
 function visibleDesktopArea() {
   const display = window.screen as Screen & { availLeft?: number; availTop?: number }
@@ -40,21 +39,26 @@ function positionComposer(): void {
 
 function positionBubble(): void {
   const layout = presentation.stageLayout
-  const element = speechBubble.value?.$el as HTMLElement | undefined
-  if (!layout || !element) return
+  if (!layout) return
   const { left, right, top, bottom } = visibleDesktopArea()
-  const width = Math.max(0, Math.min(innerWidth * .85, right - left))
-  const contentWidth = Math.max(0, width - 30)
+  const availableWidth = Math.max(140, right - left - 8)
+  const maxBubbleWidth = Math.min(320, availableWidth)
   const fitted = fitDesktopCharacter({ width: innerWidth, height: innerHeight }, layout, presentation.transform)
   const headTop = fitted.y + layout.body.y * fitted.scale
-  const bubbleWidth = element.offsetWidth
-  const bubbleHeight = element.offsetHeight
-  const x = Math.max(left + bubbleWidth / 2, Math.min(right - bubbleWidth / 2, innerWidth / 2))
-  const y = Math.max(top, Math.min(bottom - bubbleHeight, headTop - bubbleHeight - 12))
+  // Anchor the bubble bottom just above the character's head so it grows upward
+  // and never drifts high above the head or overflows off the right edge.
+  const anchorY = Math.max(top + 72, Math.min(bottom - 12, headTop - 6))
+  const bottomOffset = Math.max(12, innerHeight - anchorY)
+  const maxBubbleHeight = Math.max(72, Math.min(240, anchorY - top - 24))
+  const centerX = (left + right) / 2
   bubbleStyle.value = {
-    left: `${x - bubbleWidth / 2}px`, top: `${y}px`, right: 'auto', margin: '0',
-    maxWidth: `${contentWidth}px`, maxHeight: `${Math.max(0, bottom - top - 16)}px`,
-    '--bubble-content-width': `${contentWidth}px`,
+    left: `${centerX}px`,
+    bottom: `${bottomOffset}px`,
+    top: 'auto',
+    right: 'auto',
+    margin: '0',
+    maxWidth: `${maxBubbleWidth}px`,
+    '--bubble-max-height': `${maxBubbleHeight}px`,
   }
 }
 const { speaking, phase } = storeToRefs(useSpeechStore())
@@ -69,7 +73,6 @@ let suppressClick = false
 let hoverTimer: ReturnType<typeof setTimeout> | undefined
 let leaveTimer: ReturnType<typeof setTimeout> | undefined
 let stopPointer: (() => void) | undefined
-let bubbleObserver: ResizeObserver | undefined
 
 watch(() => [presentation.stageLayout, presentation.transform], positionBubble, { flush: 'post' })
 
@@ -156,18 +159,12 @@ function onCharacterClick(): void {
 }
 
 onMounted(() => {
-  const element = speechBubble.value?.$el as HTMLElement | undefined
-  if (element) {
-    bubbleObserver = new ResizeObserver(positionBubble)
-    bubbleObserver.observe(element)
-  }
   stopPointer = window.aislingDesktop?.onDesktopPointer(onPointer)
   window.addEventListener('blur', stopDrag)
   window.addEventListener('move', positionComposer)
   window.addEventListener('resize', positionComposer)
 })
 onUnmounted(() => {
-  bubbleObserver?.disconnect()
   stopDrag()
   window.removeEventListener('blur', stopDrag)
   window.removeEventListener('move', positionComposer)
@@ -194,7 +191,7 @@ onUnmounted(() => {
       />
     </div>
     <div data-desktop-hit class="character-hit" @pointerdown="onCharacterDown" @pointermove="onCharacterMove" @pointerup="stopDrag" @pointercancel="stopDrag" @lostpointercapture="stopDrag" @click="onCharacterClick" />
-    <SpeechBubble ref="speechBubble" :style="bubbleStyle"
+    <SpeechBubble :style="bubbleStyle"
       :text="bubble || t(stage.environmentStatus)"
       :pending="stage.sending || stage.visionProcessing" :searching="stage.searching" :speaking="phase === 'buffering' || speaking" />
     <form v-if="inputVisible" data-desktop-hit class="desktop-composer" :style="composerStyle" @submit.prevent="submit">
@@ -209,15 +206,63 @@ onUnmounted(() => {
 .character { position: absolute; inset: 0; transform: translateY(100%); pointer-events: none }
 .character.entered { animation: rise 850ms both }
 .character-hit { position: absolute; left: 3%; width: 94%; top: 8%; bottom: 0; cursor: pointer; touch-action: none; clip-path: polygon(30% 0, 70% 0, 85% 15%, 75% 35%, 87% 60%, 85% 100%, 15% 100%, 13% 60%, 25% 35%, 15% 15%) }
-/* Floats over an arbitrary desktop, so these keep a soft shadow the rest of the app never uses. */
-.desktop-composer { position: absolute; left: 50%; width: 320px; box-sizing: border-box; bottom: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: .5rem; padding: .25rem .3rem .25rem 1rem; border: 1px solid var(--rule); border-radius: 999px; background: var(--bg); color: var(--fg); box-shadow: 0 4px 18px rgb(0 0 0 / .18); transition: border-color .15s }
-.desktop-composer:hover, .desktop-composer:focus-within { border-color: var(--muted) }
-.desktop-composer input { flex: 1; min-width: 0; padding: .25rem 0; border: 0; outline: none; background: none; color: inherit; font: inherit }
-.desktop-composer input::placeholder { color: var(--muted) }
-.desktop-composer button { flex: none; width: 1.75rem; height: 1.75rem; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 50%; background: var(--tonal); color: var(--fg); transition: background .15s, transform .1s }
-.desktop-composer button:hover { background: var(--tonal-strong) }
-.desktop-composer button:active { transform: scale(.94) }
-.desktop-composer button:disabled { opacity: .45; cursor: default; transform: none; background: var(--tonal) }
+.desktop-composer {
+  position: absolute;
+  left: 50%;
+  width: 320px;
+  box-sizing: border-box;
+  bottom: 14px;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 4px 5px 4px 13px;
+  border: var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--color-composer-bg, var(--color-surface));
+  color: var(--color-ink);
+  box-shadow: var(--shadow-soft-hard);
+}
+.desktop-composer:focus-within { border-color: var(--color-focus, var(--color-border)) }
+.desktop-composer input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 13.5px;
+}
+.desktop-composer input::placeholder { color: var(--color-ink-subtle) }
+.desktop-composer button {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: var(--border-hairline);
+  border-radius: var(--radius-xs);
+  background: var(--color-bg-subtle);
+  color: var(--color-input-icon, var(--color-ink));
+  transition: transform var(--motion-snap) var(--ease-snap);
+}
+.desktop-composer button:hover:not(:disabled) {
+  background: var(--color-surface-active);
+}
+.desktop-composer button:active:not(:disabled) {
+  transform: translate(1px, 1px);
+}
+.desktop-composer button:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+  transform: none;
+  background: var(--color-bg-subtle);
+  color: var(--color-ink-muted);
+}
 @keyframes rise { 0% { transform: translateY(100%) } 72% { transform: translateY(calc(-1 * var(--entrance-overshoot))) } 100% { transform: translateY(0) } }
 @media (prefers-reduced-motion: reduce) { .character.entered { animation-duration: 1ms } }
 </style>
