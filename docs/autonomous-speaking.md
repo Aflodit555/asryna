@@ -6,7 +6,7 @@ Desktop Awareness is an opt-in feature of the Windows Electron app. It can answe
 
 In **Settings → Desktop Awareness**, turn on **Enable desktop awareness**. Read the first-use agreement, check the confirmation box and select **Agree and enable**. Selecting **Not now** leaves the feature off. The app records consent and the chat route. Electron’s main process checks the agreement version, acceptance time and route before allowing collection. Changing the provider, endpoint or model can invalidate that consent. Old settings without current consent load with awareness off.
 
-The page also contains **TypeSafe / Jev API Key** and, under **Advanced settings**, **Autonomous delivery cooldown**. The cooldown defaults to 30 seconds and accepts values from 10 to 300 seconds. Disable the same switch to stop new collection and sharing from Desktop Awareness. This does not retract information already sent to a service.
+The page also contains **TypeSafe / Jev API Key**, **Autonomous delivery cooldown** (default 30 seconds, range 10 to 180 seconds; existing legacy values above 180 seconds stay active with a notice until adjusted), and **Advanced** containing the optional read-only **Workspace folder** control. Disable **Enable desktop awareness** to stop new collection and sharing from Desktop Awareness. This does not retract information already sent to a service.
 
 ## What it can observe
 

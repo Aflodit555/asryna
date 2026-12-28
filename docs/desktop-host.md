@@ -13,12 +13,14 @@ cmake -S external/kernel_c -B external/kernel_c/build
 cmake --build external/kernel_c/build --config Release
 ```
 
-正常桌面入口需要完整、已准备的统一 Profile，以及用于 Note v2 的 Windows Worker。Profile 不完整时启动会拒绝使用该目录，以保护已有资料。参见 [Profile 与启动](memory.md#profile-与启动)及 [Worker 首次准备与刷新](memory-development-runtime-alignment.md#首次准备-worker)。当前从源码运行，没有通用首次安装流程或安装包。
+全新桌面环境首次启动会自动初始化统一 Profile，并保持已有 `-note-v2` 历史 Profile 的连续性；若目标目录存在损坏或双 Profile 冲突，主进程会按错误类别阻断启动并输出本地诊断信息，避免误报或覆盖已有资料。可通过 `pnpm stage:windows <target> <cache> <vc-redist>` 生成未签名独立 Windows x64 目录（包含 `Asryna.exe`、前端构建产物、原生采集器与 UTF-8 LadybugDB Worker 完整性校验）；签名安装包与自动更新仍属后续工作。参见 [Profile 与启动](memory.md#profile-与启动)及 [Worker 首次准备与刷新](memory-development-runtime-alignment.md#首次准备-worker)。
 
 | 命令 | 运行方式 |
 | --- | --- |
-| `pnpm dev:desktop` | 先启动本次 Vite 开发服务器，再启动 Electron。Electron 退出后，启动器清理本次开发服务器。 |
+| `pnpm dev:desktop` | 在隔离开发 Profile 下启动 Vite 开发服务器与 Electron，退出时自动清理子进程。 |
 | `pnpm start:desktop` | 先构建 Stage，再由 Electron 从 `aisling://stage` 加载，无需常驻 Vite。 |
+| `pnpm start:user` / `pnpm start:desktop:user` | 使用标准用户 Profile 启动开发版或构建版桌面端。 |
+| `pnpm stage:windows <target> <cache> <vc-redist>` | 构建并校验独立的未签名 Windows x64 运行目录。 |
 | `pnpm start` | `pnpm dev:desktop` 的别名。 |
 | `pnpm dev` | 浏览器开发入口，地址为 `http://localhost:5174`。 |
 

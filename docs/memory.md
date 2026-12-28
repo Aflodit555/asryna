@@ -19,10 +19,10 @@
 
 ## 设置与费用
 
-- **Memory** 统一控制跨会话记忆。桌面端开启时同时启用 Formation 和 Note Recall。关闭后保留历史与删除责任。后台形成记忆和可选 Embedding 可能产生模型费用。
+- **Enable memory** 统一控制跨会话记忆（新配置默认关闭；旧配置中不一致的子开关在迁移时不会静默扩大权限）。开启时同时启用 Formation、Organization 和 Recall；关闭后停止后台提取、向量同步与召回，保留历史数据与删除责任。后台形成记忆和可选 Embedding 可能产生模型费用。
 - **Observation memory** 需单独同意并绑定模型路由。关闭桌面感知停止新采集，已有观察记忆保留。撤销观察记忆会触发本地观察数据、相关 Note、索引及受管镜像的擦除，无法清除外部同步副本。
 - **Embedding** 使用现有 DashScope Native API，复用或专用凭据；无配置时仍有本地词面候选。模型空间切换与向量补建沿原队列处理。
-- **Obsidian 镜像** 独立保存开关和路径，按原逻辑启停，不依赖 Formation/Recall 开关。42px 路径行支持失焦/Enter 保存与内联错误；仅维护带标记笔记，保护用户文件和其他目录。见 [Mirror 规则](obsidian-memory-mirror.md)。
+- **Obsidian 镜像** 独立保存开关和路径，按原逻辑启停，不依赖 Memory 总开关。路径行支持失焦/Enter 保存与内联错误；仅维护带标记笔记，保护用户文件和其他目录。见 [Mirror 规则](obsidian-memory-mirror.md)。
 
 设置页不常驻显示内部批次统计或失败历史。Main 判断允许手动恢复时，出现默认折叠的“恢复未完成的记忆”；点击才执行。P1 持久任务、错误分类、有界自动重试、手动重试、Receipt 和完整诊断接口仍在。
 
