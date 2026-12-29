@@ -7,6 +7,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { createParameterController, type CoreModelLike, type ParameterSource } from '../live2d/parameter-controller'
 import { createRig, type Live2DRig } from '../live2d/rig'
 import {
+  loadModel,
   fitDesktopCharacter,
   CHARACTER_DISPLAY_LIMITS,
   fitStageCharacter,
@@ -344,7 +345,7 @@ async function mountRenderer(): Promise<void> {
     app.view.className = 'live2d-canvas'
     container.value.append(app.view)
 
-    const loaded = await Live2DModel.from(props.modelSrc, { autoInteract: false, autoUpdate: false })
+    const loaded = await loadModel(props.modelSrc, src => Live2DModel.from(src, { autoInteract: false, autoUpdate: false }))
     if (disposed) {
       loaded.destroy()
       return

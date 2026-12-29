@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  DEFAULT_MODEL_URL,
+  loadModel,
   normalizeCharacterDisplayTransform,
   fitStageCharacter,
   fitDesktopCharacter,
@@ -80,4 +82,19 @@ describe('Stage virtual taskbar', () => {
       }
     }
   })
+})
+
+it('loads custom models first and retries unavailable resources only once with Mao', async () => {
+  const custom = '/custom.model3.json'
+  const calls: string[] = []
+  const load = async (src: string) => {
+    calls.push(src)
+    if (src === '/missing')
+      throw new Error('missing')
+    return src
+  }
+  expect(await loadModel(custom, load)).toBe(custom)
+  expect(await loadModel('/missing', load)).toBe(DEFAULT_MODEL_URL)
+  expect(calls).toEqual([custom, '/missing', DEFAULT_MODEL_URL])
+  await expect(loadModel(DEFAULT_MODEL_URL, async () => { throw new Error('broken') })).rejects.toThrow('broken')
 })

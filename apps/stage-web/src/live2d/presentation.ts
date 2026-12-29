@@ -1,5 +1,16 @@
-export const LIVE2D_MODEL_URL = import.meta.env.VITE_LIVE2D_MODEL_URL?.trim()
-  || '/live2d/mao/mao_pro.model3.json'
+export const DEFAULT_MODEL_URL = '/live2d/mao/mao_pro.model3.json'
+export const LIVE2D_MODEL_URL = import.meta.env.VITE_LIVE2D_MODEL_URL?.trim() || DEFAULT_MODEL_URL
+
+export async function loadModel<T>(url: string, load: (src: string) => Promise<T>): Promise<T> {
+  try {
+    return await load(url)
+  }
+  catch (error) {
+    if (url === DEFAULT_MODEL_URL)
+      throw error
+    return load(DEFAULT_MODEL_URL)
+  }
+}
 
 export const CUBISM_CORE_URL = import.meta.env.VITE_CUBISM_CORE_URL?.trim()
   || '/live2d/live2dcubismcore.min.js'
