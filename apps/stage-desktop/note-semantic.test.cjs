@@ -90,7 +90,7 @@ test('semantic relationships respect actual event dates, distinguish facets and 
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const native = { skip: !resources && 'Prepared isolated Worker required', timeout: 90_000 }
 function fixture() {
-  const root = path.resolve(__dirname, '../../artifacts/memory-organization-p6')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-organization-p6')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'test-'))), session = { id: 'original', messages: [] }
   let clock = Date.UTC(2026, 10, 11), enabled = true
@@ -296,7 +296,7 @@ test('a semantic LINK committed before a lost reply settles from its receipt aft
 })
 
 test('production Stage runs idle semantic Provider jobs and injects evolution into a real Core request', native, () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'semantic-')))
   fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')

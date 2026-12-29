@@ -19,7 +19,7 @@ const embeddingConfig = {
 const vector = (a = 1, b = 0) => [a, b, ...Array(1022).fill(0)]
 
 function createFixture({ observationCapacity = 16 } = {}) {
-  const root = path.resolve(__dirname, '../../artifacts/memory-unified')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-unified')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'unified-')))
   const storeFile = path.join(profile, 'aisling-store.json')

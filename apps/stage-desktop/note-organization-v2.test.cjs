@@ -109,7 +109,7 @@ test('a warm candidate index revalidates original sources without rescanning for
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const native = { skip: !resources && 'Prepared isolated Worker required', timeout: 90_000 }
 function fixture() {
-  const root = path.resolve(__dirname, '../../artifacts/memory-organization-v2')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-organization-v2')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'profile-')))
   const session = { id: 'piano', messages: [] }
@@ -278,7 +278,7 @@ test('candidate discovery reaches beyond the old 128-head boundary and can finis
 })
 
 test('built production Stage autonomously commits and exposes the network using three Mock model calls', native, () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'autonomous-')))
   fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')

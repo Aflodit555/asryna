@@ -50,6 +50,9 @@ async function main() {
   const production = process.env.ASRYNA_TEST_INSTALL && fs.realpathSync(process.env.ASRYNA_TEST_INSTALL)
   if (!production && process.platform === 'win32' && process.arch === 'x64') (await import('./prepare-desktop-native.mjs')).prepareCapture()
   const parent = fs.realpathSync(tmpdir())
+  const validation = require('./validation.cjs')
+  validation.prune()
+  const output = validation.start()
   const run = fs.mkdtempSync(path.join(parent, 'aisling-desktop-test-'))
   try {
     const resources = path.join(run, 'memory-database')
@@ -74,10 +77,12 @@ async function main() {
     const args = ['--test', '--test-concurrency=1', '--test-reporter=spec', '--', ...files]
     const node = path.join(resources, 'runtime', 'node.exe')
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(AISLING_|ELECTRON_RUN_AS_NODE$)|API_KEY$/i.test(name)))
+    env.ASRYNA_VALIDATION_RUN = path.basename(output)
     env.AISLING_MEMORY_DB_P0_TEST_RESOURCES = production ? path.join(production, 'resources/memory-database') : resources
     if (production) env.ASRYNA_TEST_NATIVE = path.join(production, 'resources/native')
     console.log(JSON.stringify({ node, args, resources }))
     const result = spawnSync(node, args, { cwd: path.resolve(__dirname, '..'), env, stdio: 'inherit' })
+    if (!result.error && !result.signal) validation.finish(output)
     if (production) {
       require('node:assert/strict').deepEqual(inventory(production), before, 'Test modified the production directory')
       console.log('Unchanged production files:', before.length)

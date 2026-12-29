@@ -13,7 +13,7 @@ cmake -S external/kernel_c -B external/kernel_c/build
 cmake --build external/kernel_c/build --config Release
 ```
 
-全新桌面环境首次启动会自动初始化统一 Profile，并保持已有 `-note-v2` 历史 Profile 的连续性；若目标目录存在损坏或双 Profile 冲突，主进程会按错误类别阻断启动并输出本地诊断信息，避免误报或覆盖已有资料。可通过 `pnpm stage:windows <target> <cache> <vc-redist>` 生成未签名独立 Windows x64 目录（包含 `Asryna.exe`、前端构建产物、原生采集器与 UTF-8 LadybugDB Worker 完整性校验）；签名安装包与自动更新仍属后续工作。参见 [Profile 与启动](memory.md#profile-与启动)及 [Worker 首次准备与刷新](memory-development-runtime-alignment.md#首次准备-worker)。
+全新桌面环境首次启动会自动初始化统一 Profile，并保持已有 `-note-v2` 历史 Profile 的连续性；若目标目录存在损坏或双 Profile 冲突，主进程会按错误类别阻断启动并输出本地诊断信息，避免误报或覆盖已有资料。可通过 `pnpm stage:windows <target> <cache> <vc-redist>` 生成未签名独立 Windows x64 目录（包含 `Asryna.exe`、前端构建产物、原生采集器与 UTF-8 LadybugDB Worker 完整性校验）；安装版支持在设置中手动检查和安装更新。安装包目前未签名。参见 [Profile 与启动](memory.md#profile-与启动)及 [Worker 首次准备与刷新](memory-development-runtime-alignment.md#首次准备-worker)。
 
 | 命令 | 运行方式 |
 | --- | --- |
@@ -29,7 +29,7 @@ cmake --build external/kernel_c/build --config Release
 ## 权限、采集与存储
 
 - Electron 主进程校验来源、当前授权与请求证据。原生 Kernel 提供前台文本、Windows 媒体会话和活动信息。显式窗口观察通过 Windows UI Automation 和窗口捕获辅助程序取证。
-- Stage 与桌面模式共用 Electron 选定的 Profile。正常开发与构建启动默认使用 Electron 原 `userData` 加 `-note-v2`，配置和会话保存在所选 Profile 的 `aisling-store.json`。两种入口都支持通过 `AISLING_DEV_PROFILE` 选择显式的隔离目录。
+- Stage 与桌面模式共用 Electron 选定的 Profile。普通源码开发入口默认使用独立开发 Profile，安装版沿用有效的用户 Profile，配置和会话保存在所选 Profile 的 `aisling-store.json`。两种入口都支持通过 `AISLING_DEV_PROFILE` 选择显式的隔离目录。
 - Note v2、历史归档及擦除边界见 [Memory](memory.md)。浏览器入口使用 localStorage。
 - 构建版协议提供 Web Search 和 Alibaba 语音转发。Alibaba 的 HTTP 与实时 WebSocket 传输在开发和构建版复用相应的服务端逻辑。
 

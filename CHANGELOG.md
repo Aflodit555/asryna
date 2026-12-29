@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.4.4
+
+- Install Asryna per user on Windows x64, with an optional custom installation folder. Upgrades preserve the user profile.
+- Check, download and apply updates from Settings. Differential downloads can reuse parts of the previous installer when available. The app closes its local memory database before handing off to the installer.
+- Use Mao as the single bundled Live2D model. Unavailable model paths fall back to Mao. The installer ships with fewer Electron language resources.
+- Dismiss failed update-check notices after four seconds and clarify the message shown when the app is up to date.
+
 ## v0.4.3 (unreleased)
 
 - Initialize the desktop profile on first launch and acquire the single-instance lock before profile setup. Report startup failures by category. Development uses an isolated profile by default, with explicit commands for the standard user profile.

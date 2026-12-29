@@ -10,7 +10,7 @@ const vector = x => [x, ...Array(1023).fill(0)]
 const config = { modelId: 'synthetic/semantic', model: 'test', apiKey: 'test-only', endpoint: 'https://mock.invalid' }
 
 test('an empty Note corpus never pays for a query vector', native, async () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p31'); fs.mkdirSync(root, { recursive: true })
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p31'); fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'empty-')))
   const data = { 'aisling.conversations.v1': JSON.stringify({ sessions: [{ id: 'new', messages: [{ role: 'user', content: '我喜欢安静的地方。' }] }] }) }
   let calls = 0
@@ -23,7 +23,7 @@ test('an empty Note corpus never pays for a query vector', native, async () => {
 })
 
 async function fixture(request, sequence = false) {
-  const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p31'); fs.mkdirSync(root, { recursive: true })
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p31'); fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'native-')))
   const texts = sequence ? ['之前我用方案A整理目录，效果不好，后来我改用方案B整理目录。', '我现在用方案B整理目录。']
     : ['Cedar indexes catalogues.', 'Glass celebrates summer.', '停止继续使用检索程序。']

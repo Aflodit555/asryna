@@ -4,7 +4,7 @@ const { app } = require('electron'), { execFile } = require('node:child_process'
 const { setTimeout: delay } = require('node:timers/promises')
 const { startDesktop } = require('./desktop-app.cjs')
 const [phase, profile, resources] = process.argv.slice(2)
-const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p4')
+const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p4')
 assert(['legacy', 'v2', 'lock', 'fresh', 'blocked', 'unmarked'].includes(phase))
 assert.equal(path.dirname(fs.realpathSync(profile)), fs.realpathSync(root))
 assert.equal(fs.readFileSync(path.join(profile, '.migration-fixture'), 'utf8'), 'aisling-p4-synthetic\n')

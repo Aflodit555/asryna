@@ -18,7 +18,7 @@ const { createMemoryDatabaseStore } = require('./memory-database/store.cjs')
 const { startWorker } = require('./memory-database/client.cjs')
 
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
-const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p4')
+const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p4')
 const native = { skip: !resources && 'Set AISLING_MEMORY_DB_P0_TEST_RESOURCES to prepared resources', timeout: 110_000 }
 const key = 'aisling.conversations.v1'
 const subject = 'profile-user'
@@ -421,7 +421,7 @@ test('real Vite and Electron use the same authority, review, Recall, erasure and
       })
       assert.match(result.stdout, new RegExp('p4-smoke:' + phase), result.stderr)
     }
-    const fixtureRoot = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+    const fixtureRoot = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
     fs.mkdirSync(fixtureRoot, { recursive: true })
     const profile = fs.realpathSync(fs.mkdtempSync(path.join(fixtureRoot, 'vite-')))
     fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')

@@ -11,7 +11,7 @@ const prepared = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 test('observation authorization uses the Memory button, persists across production Renderer restarts, and cannot be overwritten by an old settings payload', {
   skip: !prepared && 'Prepared Worker required', timeout: 90000,
 }, () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'observation-authorization-')))
   fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')
@@ -29,7 +29,7 @@ test('observation authorization uses the Memory button, persists across producti
 test('Memory settings hide empty reviews, paginate without loss, keep native approval and render both themes and languages', {
   skip: !prepared && 'Prepared Worker required', timeout: 110000,
 }, () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'productization-ui-')))
   fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')
@@ -46,7 +46,7 @@ test('Memory settings hide empty reviews, paginate without loss, keep native app
 test('Memory keeps manual recovery on demand, preserves diagnostic history and retries through trusted Main', {
   skip: !prepared && 'Prepared Worker required', timeout: 110000,
 }, () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'reliability-ui-')))
   fs.writeFileSync(path.join(profile, '.note-formation-test'), 'aisling-note-formation-p1-fixture\n')
@@ -62,7 +62,7 @@ test('real Stage delivery through isolated Note Formation, Main, Worker and rest
   skip: !prepared && 'Set AISLING_MEMORY_DB_P0_TEST_RESOURCES to prepared Worker resources',
   timeout: 220_000,
 }, async () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'electron-')))
   const resources = path.join(profile, 'resources')

@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
@@ -12,12 +12,14 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const requireDesktop = createRequire(join(root, 'apps/stage-desktop/package.json'))
 const requireWeb = createRequire(join(root, 'apps/stage-web/package.json'))
 const params = process.argv.slice(2)
-if (params.length !== 3) throw new Error('Expected <new install directory> <download cache> <VC redist directory>')
+const installer = params[0] === '--installer'
+if (installer) params[0] = join(root, 'artifacts/installer')
+if (params.length !== 3) throw new Error('Expected ' + (installer ? '' : '<new install directory> ') + '<download cache> <VC redist directory>')
 const [target, cache, crt] = params.map(value => resolve(value))
-if (existsSync(target)) throw new Error('Choose a new destination: ' + target)
+if (!installer && existsSync(target)) throw new Error('Choose a new destination: ' + target)
 mkdirSync(dirname(target), { recursive: true })
-const pending = mkdtempSync(join(dirname(target), '.asryna-stage-'))
 const work = mkdtempSync(join(dirname(target), '.asryna-worker-'))
+const pending = installer ? join(work, 'stage') : mkdtempSync(join(dirname(target), '.asryna-stage-'))
 const worker = join(work, 'memory-database')
 await prepareWorker(worker, cache, crt)
 const { kernel, capture } = prepareNative()
@@ -25,8 +27,10 @@ const stageDistSource = join(work, 'stage-dist')
 run(process.execPath, [join(dirname(requireWeb.resolve('vite/package.json')), 'bin/vite.js'), 'build', '--outDir', stageDistSource],
   { cwd: join(root, 'apps/stage-web') })
 const dist = dirname(requireDesktop('electron'))
-resources.copyTreeSync(dist, pending, { disallowSymlinks: true })
-renameSync(join(pending, 'electron.exe'), join(pending, 'Asryna.exe'))
+if (!installer) {
+  resources.copyTreeSync(dist, pending, { disallowSymlinks: true })
+  renameSync(join(pending, 'electron.exe'), join(pending, 'Asryna.exe'))
+}
 const { appDir, resourcesDir } = resources.stageProductionLayout({ targetDir: pending, stageDistSource, workerResourcesSource: worker,
   kernelSource: kernel, captureSource: capture })
 const staged = join(resourcesDir, 'memory-database')
@@ -47,6 +51,10 @@ for (const [name, pin] of Object.entries(manifest)) {
 }
 writeFileSync(join(appDir, 'worker-integrity.json'), JSON.stringify(manifest, null, 2))
 await verifyStagedWorker(staged, work)
-renameSync(pending, target)
+if (installer) {
+  const { buildInstaller } = await import('./build-installer.mjs')
+  await buildInstaller(appDir, resourcesDir, target, dist)
+} else renameSync(pending, target)
+rmSync(work, { recursive: true, maxRetries: 3 })
 console.log(target)
 

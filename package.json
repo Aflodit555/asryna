@@ -1,6 +1,6 @@
 {
   "name": "project-aisling",
-  "version": "0.4.3",
+  "version": "0.4.4",
   "private": true,
   "type": "module",
   "description": "Asryna — a local AI character platform and runtime.",
@@ -13,10 +13,16 @@
     "start:user": "node scripts/dev-desktop.mjs --user-profile",
     "start:desktop:user": "node scripts/dev-desktop.mjs --prod --user-profile",
     "stage:windows": "node scripts/stage-windows.mjs",
+    "installer:windows": "node scripts/stage-windows.mjs --installer",
     "build": "pnpm --filter @aisling/stage-web build",
     "preview": "pnpm --filter @aisling/stage-web preview",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",
+    "clean:validation": "node scripts/validation.cjs --apply",
+    "clean:preview": "node scripts/validation.cjs",
     "test:desktop": "node scripts/test-desktop.cjs"
+  },
+  "devDependencies": {
+    "electron-builder": "26.18.0"
   }
 }

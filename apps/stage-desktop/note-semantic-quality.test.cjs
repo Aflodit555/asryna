@@ -8,7 +8,7 @@ const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 for (const dated of [false, true]) test(`nearby context, receipts, restart and erasure retain old Notes; event dates supplied: ${dated}`, {
   skip: !resources && 'Prepared isolated Worker required', timeout: 60000,
 }, async () => {
-  const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p3'); fs.mkdirSync(root, { recursive: true })
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p3'); fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'context-'))), file = path.join(profile, 'aisling-store.json')
   const session = { id: 'context', messages: [(dated ? '2026-01-01 ' : '') + 'Cedar indexes catalogues.',
     (dated ? '2026-01-02 ' : '') + 'It is paused now.'].map(content => ({ role: 'user', content })) }

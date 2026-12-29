@@ -56,16 +56,23 @@ function connectMemoryDatabase(resolveWorker, report, noteV2 = false) {
     return opening
   }
 
-  function close() {
+  function closeVerified() {
     if (closing) return closing
+    const previousState = state
+    const target = worker
     state = 'closing'
     closing = (async () => {
       try {
-        if (worker) await worker.close()
+        const exit = target ? await target.close() : null
+        return { previousState, hadWorker: Boolean(target), exit }
       }
       finally { state = 'closed' }
     })().finally(() => { closing = undefined })
     return closing
+  }
+
+  function close() {
+    return closeVerified().then(() => {})
   }
 
   async function request(operation, payload) {
@@ -75,7 +82,7 @@ function connectMemoryDatabase(resolveWorker, report, noteV2 = false) {
     return value
   }
 
-  return { open, close, status: () => state, request }
+  return { open, close, closeVerified, status: () => state, request }
 }
 
 /**

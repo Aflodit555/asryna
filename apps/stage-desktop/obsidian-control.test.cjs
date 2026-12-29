@@ -7,7 +7,7 @@ const { mirrorConfig, openObsidian } = require('./obsidian-control.cjs')
 const { createObsidianMirror, noteTitle } = require('./memory-database/obsidian-mirror.cjs')
 const hash = id => createHash('sha256').update(id).digest('hex')
 async function fixture() {
-  const root = path.resolve(__dirname, '../../artifacts/obsidian-control')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('obsidian-control')
   await fs.mkdir(root, { recursive: true })
   return fs.mkdtemp(path.join(root, 'test-'))
 }

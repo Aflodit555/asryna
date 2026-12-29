@@ -14,7 +14,7 @@ const { createMemoryDatabaseStore } = require('./memory-database/store.cjs')
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const node = resources && join(resources, 'runtime', 'node.exe')
 const entry = resources && join(resources, 'worker.cjs')
-const root = resolve(__dirname, '../../artifacts/memory-db-p0')
+const root = require('../../scripts/validation.cjs').fixtureRoot('memory-db-p0')
 function folder() {
   mkdirSync(root, { recursive: true })
   return mkdtempSync(join(root, 'lifecycle-'))

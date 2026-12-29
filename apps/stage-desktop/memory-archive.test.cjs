@@ -3,7 +3,7 @@ const { test } = require('node:test'), { randomUUID } = require('node:crypto')
 const { profileArchive } = require('./memory-archive.cjs')
 const { messageDigest } = require('./memory-evidence.cjs')
 function fixture() {
-  const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p4b/tests'); fs.mkdirSync(root, { recursive: true })
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p4b/tests'); fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'archive-'))), file = path.join(profile, 'aisling-reflections.v1.json')
   const message = { role: 'user', content: 'Synthetic archived source' }, ref = { sessionId: 'source', messageIndex: 0, digest: messageDigest(message) }
   fs.writeFileSync(path.join(profile, 'aisling-store.json'), JSON.stringify({ 'aisling.conversations.v1': JSON.stringify({ sessions: [{ id: ref.sessionId, messages: [message] }] }) }))

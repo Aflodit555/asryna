@@ -11,7 +11,7 @@ const { uid, add, supersede, writeNoteFixture, verifyNoteFixture } = require('./
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const node = resources && join(resources, 'runtime', 'node.exe')
 const entry = resources && join(resources, 'worker.cjs')
-const artifacts = resolve(__dirname, '../../artifacts/memory-note-p1-2')
+const artifacts = require('../../scripts/validation.cjs').fixtureRoot('memory-note-p1-2')
 function fixture(name, work) {
   test(name, { skip: !resources && 'Set AISLING_MEMORY_DB_P0_TEST_RESOURCES to prepared resources', timeout: 110000 }, async () => {
     mkdirSync(artifacts, { recursive: true })

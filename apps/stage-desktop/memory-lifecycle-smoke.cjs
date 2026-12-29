@@ -2,7 +2,7 @@
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert/strict')
 const { app, ipcMain } = require('electron'), { startDesktop } = require('./desktop-app.cjs')
 const [profile, resources, phase = 'erase'] = process.argv.slice(2)
-const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p4b/tests')
+const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p4b/tests')
 assert(fs.realpathSync(profile).startsWith(root + path.sep))
 assert.equal(fs.readFileSync(path.join(profile, '.privacy-test'), 'utf8'), 'aisling-p4b-synthetic\n')
 assert(['erase', 'intent', 'resume'].includes(phase))

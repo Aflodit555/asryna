@@ -25,6 +25,8 @@ const { registerStorageIpc, readStoredConfig, updateStoredConfig, migrateStoredC
 // Must run before app.whenReady(): this makes `aisling://` a standard, secure
 // origin so the built renderer keeps working localStorage + history routing.
 registerStageScheme()
+const windowsAppId = 'com.aisling.desktop'
+if (process.platform === 'win32' && app.isPackaged) app.setAppUserModelId(windowsAppId)
 
 const DEFAULT_STAGE_URL = 'http://localhost:5174'
 const DEV_STAGE_ORIGINS = new Set([DEFAULT_STAGE_URL, 'http://127.0.0.1:5174'])
@@ -99,18 +101,51 @@ const observationReasons = new Set(['enabled', 'not-authorized', 'prerequisites'
 const observationCounts = new Map()
 let observationFlush
 
+function flushDesktopObservationDiagnostics() {
+  if (!observationFlush) return
+  clearTimeout(observationFlush)
+  observationFlush = undefined
+  for (const [key, count] of observationCounts) {
+    const [phase, reason] = key.split(':')
+    writeDesktopDiagnostic({ type: 'observation-stage', phase, reason, count })
+  }
+  observationCounts.clear()
+}
+
+async function closeDesktopDiagnosticStream() {
+  flushDesktopObservationDiagnostics()
+  const stream = desktopDiagnosticStream
+  desktopDiagnosticStream = undefined
+  if (!stream || typeof stream.end !== 'function') return
+  await new Promise(resolve => {
+    let settled = false
+    const done = () => {
+      if (!settled) {
+        settled = true
+        resolve()
+      }
+    }
+    const timer = setTimeout(done, 500)
+    timer.unref?.()
+    try {
+      stream.end(() => {
+        clearTimeout(timer)
+        done()
+      })
+    } catch {
+      clearTimeout(timer)
+      done()
+    }
+  })
+}
+
 function recordObservationStage(phase, reason, count = 1) {
   if (!desktopDiagnosticsEnabled || !observationPhases.has(phase)) return
   const safeReason = observationReasons.has(reason) ? reason : formationFailure(reason).code
   const key = phase + ':' + safeReason
   observationCounts.set(key, (observationCounts.get(key) ?? 0) + count)
   observationFlush ??= setTimeout(() => {
-    observationFlush = undefined
-    for (const [key, count] of observationCounts) {
-      const [phase, reason] = key.split(':')
-      writeDesktopDiagnostic({ type: 'observation-stage', phase, reason, count })
-    }
-    observationCounts.clear()
+    flushDesktopObservationDiagnostics()
   }, 2000).unref()
 }
 
@@ -235,6 +270,18 @@ let stageView
 let mode = 'stage'
 let switching = false
 let quitting = false
+let updatePreparing = false
+let updatePrepared = false
+let quitReleased = false
+/** @type {{ mode: 'normal' | 'update', promise: Promise<any> } | undefined} */
+let activeShutdown
+/** @type {Record<string, any> | undefined} */
+let preparedUpdateResult
+/** @type {{ wasObserverEnabled: boolean, wasDesktopMode: boolean } | undefined} */
+let lastUpdateSnapshot
+/** @type {ReturnType<typeof import('./startup-diagnostics.cjs').createStartupDiagnostics> | undefined} */
+let activeStartupDiagnostic
+const isShuttingDown = () => quitting || updatePreparing || updatePrepared
 let desktopSize = { width: 360, height: 460 }
 let desktopDisplayId
 let pointerTimer
@@ -412,10 +459,18 @@ function registerAppDiagnostics(diagnostics, deferQuit) {
     app.quit()
   })
   app.on('before-quit', event => {
+    if (event.defaultPrevented) return
     quitting = true
     stopDesktopPointer()
+    attentionRequest?.controller.abort()
+    emotionAbort?.abort()
     stopDesktopAwareness()
     if (deferQuit?.(event)) return
+    flushDesktopObservationDiagnostics()
+    desktopDiagnosticStream?.end?.()
+    desktopDiagnosticStream = undefined
+    tray?.destroy?.()
+    tray = undefined
     if (stageView && !stageView.webContents.isDestroyed())
       stageView.webContents.close()
   })
@@ -583,7 +638,7 @@ function stopEvidence() {
 
 function observerStatusChanged(status) {
   if (status.health === 'unavailable' || status.health === 'stopping' || status.health === 'disabled') stopEvidence()
-  if (status.health === 'starting' && status.enabled && !quitting) desktopEvidence.permissions(true)
+  if (status.health === 'starting' && status.enabled && !isShuttingDown()) desktopEvidence.permissions(true)
   try {
     const contents = stageView?.webContents
     if (contents && !contents.isDestroyed()) contents.send('aisling:desktop-awareness:status', status)
@@ -695,7 +750,7 @@ async function createWindow(options = {}) {
   const window = mainWindow
   if (process.platform === 'win32')
     window.setAppDetails({
-      appId: 'com.aisling.desktop',
+      appId: windowsAppId,
       ...(runtimeResources.shellWindowsIconPath ? { appIconPath: runtimeResources.shellWindowsIconPath } : {}),
     })
   stageView = new WebContentsView({ webPreferences: {
@@ -820,12 +875,340 @@ let noteDocument = 0
 /** @type {{ id: string, attempt: number } | undefined} */
 let noteAttempt
 
-function revokeNoteDocument() {
+async function revokeNoteDocumentAndWait() {
   noteDocument++
   const attempt = noteAttempt
   noteAttempt = undefined
-  if (attempt && noteFormation)
-    void noteFormation.fail(attempt.id, attempt.attempt, 'cancelled').catch(error => console.error('[note-v2] could not cancel renderer attempt', error.code ?? error.name))
+  if (attempt && noteFormation) {
+    try {
+      await noteFormation.fail(attempt.id, attempt.attempt, 'cancelled')
+    } catch (error) {
+      console.error('[note-v2] could not cancel renderer attempt', error?.code ?? error?.name)
+    }
+  }
+}
+
+function revokeNoteDocument() {
+  void revokeNoteDocumentAndWait()
+}
+
+/**
+ * Stops `kernel.exe` and `window-capture.exe` and awaits actual OS exit confirmation.
+ * @param {{ eofTimeoutMs: number, killTimeoutMs: number }} bounds
+ * @returns {Promise<{ observer: import('./desktop-activity.cjs').NativeStopResult, visual: import('./desktop-activity.cjs').NativeStopResult }>}
+ */
+async function stopNativeProcessesAsync({ eofTimeoutMs, killTimeoutMs }) {
+  stopEvidence()
+  if (typeof desktopObserver.setShutdownMode === 'function') desktopObserver.setShutdownMode(true)
+  if (typeof desktopVisual.setShutdownMode === 'function') desktopVisual.setShutdownMode(true)
+
+  /** @type {Promise<import('./desktop-activity.cjs').NativeStopResult>} */
+  const observerStop = typeof desktopObserver.stopAsync === 'function'
+    ? desktopObserver.stopAsync({ shutdown: true, eofTimeoutMs, killTimeoutMs })
+    : Promise.resolve().then(() => {
+        desktopObserver.stop()
+        return { ok: true, status: 'not-running', forced: false }
+      })
+
+  /** @type {Promise<import('./desktop-activity.cjs').NativeStopResult>} */
+  const visualStop = typeof desktopVisual.stopAsync === 'function'
+    ? desktopVisual.stopAsync({ shutdown: true, eofTimeoutMs, killTimeoutMs })
+    : Promise.resolve().then(() => {
+        desktopVisual.setEnabled(false)
+        return { ok: true, status: 'not-running', forced: false }
+      })
+
+  const [observer, visual] = await Promise.all([observerStop, visualStop])
+  return { observer, visual }
+}
+
+/**
+ * Restores runtime services when an update shutdown fails or is aborted so a still-running
+ * Asryna session is never stranded in a half-closed state.
+ * @param {{ wasObserverEnabled: boolean, wasDesktopMode: boolean }} snapshot
+ */
+async function restoreRuntimeAfterAbortedUpdate(snapshot) {
+  updatePreparing = false
+  updatePrepared = false
+  preparedUpdateResult = undefined
+  lastUpdateSnapshot = undefined
+  quitReleased = false
+  if (quitting) return { memoryRestored: false }
+
+  if (typeof desktopObserver.setShutdownMode === 'function') desktopObserver.setShutdownMode(false)
+  if (typeof desktopVisual.setShutdownMode === 'function') desktopVisual.setShutdownMode(false)
+
+  let memoryRestored = true
+  if (noteFormation && typeof noteFormation.resume === 'function') {
+    try {
+      await noteFormation.resume()
+    } catch (error) {
+      memoryRestored = false
+      console.error('[note-v2] could not reopen memory runtime after aborted update', error?.code ?? error?.message)
+    }
+  }
+
+  if (snapshot.wasDesktopMode && mode === 'desktop' && desktopWindow && !desktopWindow.isDestroyed() && !pointerTimer) {
+    pointerTimer = setInterval(() => void pollDesktopPointer(), 33)
+    void pollDesktopPointer()
+  }
+
+  if (snapshot.wasObserverEnabled && readDesktopAwarenessPolicy().enabled) {
+    const next = desktopObserver.start()
+    desktopEvidence.permissions(next.enabled && next.health !== 'unavailable')
+  }
+
+  return { memoryRestored }
+}
+
+/**
+ * Unified idempotent async shutdown coordinator for both ordinary application exit (`mode: 'normal'`)
+ * and pre-installer update exit (`mode: 'update'`).
+ *
+ * - `mode: 'normal'`: settles/closes child processes and Memory Worker with bounded timeouts,
+ *   then releases `before-quit` so Electron always finishes exiting.
+ * - `mode: 'update'`: strictly verifies that in-flight memory tasks have settled, LadybugDB and
+ *   Memory Worker exited cleanly (`code === 0`), and `kernel.exe` / `window-capture.exe` have
+ *   actually terminated before returning `{ ok: true }`. On any timeout, close error, or
+ *   unconfirmed database state, returns `{ ok: false, ... }` and restores runtime services.
+ *
+ * @param {{ mode?: 'normal' | 'update', nativeEofTimeoutMs?: number, nativeKillTimeoutMs?: number }} [shutdownOptions]
+ */
+function shutdownDesktop(shutdownOptions = {}) {
+  const requestedMode = shutdownOptions.mode === 'update' ? 'update' : 'normal'
+
+  if (requestedMode === 'update') {
+    if ((quitting && !updatePrepared) || activeShutdown?.mode === 'normal') {
+      return Promise.resolve({
+        ok: false,
+        mode: /** @type {const} */ ('update'),
+        stage: 'lifecycle',
+        reason: 'app-already-quitting',
+      })
+    }
+    if (updatePrepared && preparedUpdateResult) {
+      return Promise.resolve({ ...preparedUpdateResult, alreadyPrepared: true })
+    }
+    if (activeShutdown?.mode === 'update') {
+      return activeShutdown.promise
+    }
+
+    const promise = (async () => {
+      const snapshot = {
+        wasObserverEnabled: Boolean(desktopObserver.status().enabled),
+        wasDesktopMode: mode === 'desktop',
+      }
+      updatePreparing = true
+      stopDesktopPointer()
+      attentionRequest?.controller.abort()
+      emotionAbort?.abort()
+
+      const eofTimeoutMs = shutdownOptions.nativeEofTimeoutMs ?? 1500
+      const killTimeoutMs = shutdownOptions.nativeKillTimeoutMs ?? 2500
+
+      await revokeNoteDocumentAndWait()
+      const nativeResult = await stopNativeProcessesAsync({ eofTimeoutMs, killTimeoutMs })
+
+      if (quitting) {
+        updatePreparing = false
+        return {
+          ok: false,
+          mode: /** @type {const} */ ('update'),
+          stage: 'lifecycle',
+          reason: 'interrupted-by-app-quit',
+          native: nativeResult,
+        }
+      }
+
+      if (!nativeResult.observer.ok || !nativeResult.visual.ok) {
+        const restored = await restoreRuntimeAfterAbortedUpdate(snapshot)
+        return {
+          ok: false,
+          mode: /** @type {const} */ ('update'),
+          stage: !nativeResult.observer.ok ? 'desktop-observer' : 'desktop-visual',
+          reason: (!nativeResult.observer.ok ? nativeResult.observer.reason : nativeResult.visual.reason)
+            || 'native-process-stop-failed',
+          native: nativeResult,
+          runtimeRestored: restored.memoryRestored,
+        }
+      }
+
+      /** @type {{ ok: boolean, status?: string, reason?: string, code?: any, hadWorker?: boolean, exit?: any }} */
+      let memoryResult = { ok: true, status: 'not-configured' }
+      if (memoryDatabase?.store) {
+        try {
+          const outcome = typeof memoryDatabase.store.closeVerified === 'function'
+            ? await memoryDatabase.store.closeVerified()
+            : await memoryDatabase.store.close().then(() => ({ previousState: 'ready', hadWorker: false, exit: null }))
+          if (outcome.previousState === 'failed' || (outcome.hadWorker && (!outcome.exit || outcome.exit.code !== 0 || outcome.exit.signal))) {
+            memoryResult = { ok: false, reason: 'worker-unclean-exit' }
+          } else {
+            memoryResult = { ok: true, status: 'closed' }
+          }
+        } catch (error) {
+          memoryResult = { ok: false, reason: 'worker-close-failed', code: error?.code ?? error?.message }
+        }
+      } else if (noteFormation) {
+        memoryResult = typeof noteFormation.shutdownForUpdate === 'function'
+          ? await noteFormation.shutdownForUpdate()
+          : await noteFormation.close().then(
+              () => ({ ok: true, status: 'closed' }),
+              error => ({ ok: false, reason: 'worker-close-failed', code: error?.code ?? error?.message }),
+            )
+      }
+
+      if (quitting) {
+        updatePreparing = false
+        if (noteFormation) {
+          activeStartupDiagnostic?.(memoryResult.ok ? 'close-complete' : 'close-failed',
+            memoryResult.ok ? undefined : { code: memoryResult.code })
+        }
+        return {
+          ok: false,
+          mode: /** @type {const} */ ('update'),
+          stage: 'lifecycle',
+          reason: 'interrupted-by-app-quit',
+          native: nativeResult,
+          memory: memoryResult,
+        }
+      }
+
+      if (!memoryResult.ok) {
+        activeStartupDiagnostic?.('close-failed', { code: memoryResult.code })
+        const restored = await restoreRuntimeAfterAbortedUpdate(snapshot)
+        return {
+          ok: false,
+          mode: /** @type {const} */ ('update'),
+          stage: 'memory',
+          reason: memoryResult.reason || 'memory-close-failed',
+          ...(memoryResult.code ? { code: memoryResult.code } : {}),
+          native: nativeResult,
+          memory: memoryResult,
+          runtimeRestored: restored.memoryRestored,
+        }
+      }
+
+      if (noteFormation) activeStartupDiagnostic?.('close-complete')
+      await closeDesktopDiagnosticStream()
+
+      lastUpdateSnapshot = snapshot
+      updatePreparing = false
+      updatePrepared = true
+      quitting = true
+      quitReleased = true
+      preparedUpdateResult = {
+        ok: true,
+        mode: /** @type {const} */ ('update'),
+        stage: 'ready-for-install',
+        native: nativeResult,
+        memory: memoryResult,
+      }
+      return preparedUpdateResult
+    })().finally(() => {
+      if (activeShutdown?.promise === promise) activeShutdown = undefined
+    })
+
+    activeShutdown = { mode: 'update', promise }
+    return promise
+  }
+
+  // Ordinary application exit (`mode: 'normal'`)
+  quitting = true
+  if (quitReleased) {
+    return Promise.resolve({
+      ok: true,
+      mode: /** @type {const} */ ('normal'),
+      stage: 'complete',
+      alreadyReleased: true,
+    })
+  }
+  if (activeShutdown?.mode === 'normal') {
+    return activeShutdown.promise
+  }
+
+  const priorUpdateShutdown = activeShutdown?.mode === 'update' ? activeShutdown.promise : undefined
+  const promise = (async () => {
+    if (priorUpdateShutdown) {
+      await priorUpdateShutdown.catch(() => {})
+      if (quitReleased) {
+        return {
+          ok: true,
+          mode: /** @type {const} */ ('normal'),
+          stage: 'complete',
+        }
+      }
+    }
+
+    stopDesktopPointer()
+    attentionRequest?.controller.abort()
+    emotionAbort?.abort()
+
+    const eofTimeoutMs = shutdownOptions.nativeEofTimeoutMs ?? 1000
+    const killTimeoutMs = shutdownOptions.nativeKillTimeoutMs ?? 1500
+    await revokeNoteDocumentAndWait()
+
+    const service = noteFormation
+    const closeMemory = service
+      ? service.close().then(
+          () => {
+            activeStartupDiagnostic?.('close-complete')
+            return { ok: true, status: 'closed' }
+          },
+          error => {
+            activeStartupDiagnostic?.('close-failed', { code: error?.code, causeCode: error?.causeCode })
+            return { ok: false, reason: 'worker-close-failed', code: error?.code ?? error?.message }
+          },
+        )
+      : Promise.resolve({ ok: true, status: 'not-configured' })
+
+    const [nativeResult, memoryResult] = await Promise.all([
+      stopNativeProcessesAsync({ eofTimeoutMs, killTimeoutMs }),
+      closeMemory,
+    ])
+    await closeDesktopDiagnosticStream()
+    noteFormation = undefined
+    quitReleased = true
+    return {
+      ok: true,
+      mode: /** @type {const} */ ('normal'),
+      stage: 'complete',
+      native: nativeResult,
+      memory: memoryResult,
+    }
+  })().finally(() => {
+    if (activeShutdown?.promise === promise) activeShutdown = undefined
+  })
+
+  activeShutdown = { mode: 'normal', promise }
+  return promise
+}
+
+/**
+ * Updater-facing preflight shutdown entry. Resolves with `{ ok: true }` ONLY when
+ * all background memory work, LadybugDB, Memory Worker, `kernel.exe`, and `window-capture.exe`
+ * have safely exited. Callers MUST abort `quitAndInstall` when `result.ok !== true`.
+ *
+ * @param {{ nativeEofTimeoutMs?: number, nativeKillTimeoutMs?: number }} [updateOptions]
+ */
+function prepareForUpdateInstall(updateOptions = {}) {
+  return shutdownDesktop({ ...updateOptions, mode: 'update' })
+}
+
+/**
+ * Unlatches a prepared update state and restores runtime services if the caller aborts
+ * launching the installer after `prepareForUpdateInstall()` succeeded.
+ */
+async function cancelPreparedUpdate() {
+  if (activeShutdown?.mode === 'update') {
+    await activeShutdown.promise.catch(() => {})
+  }
+  if (!updatePrepared) {
+    return { ok: false, reason: 'update-not-prepared' }
+  }
+  const snapshot = lastUpdateSnapshot ?? { wasObserverEnabled: false, wasDesktopMode: mode === 'desktop' }
+  quitting = false
+  const restored = await restoreRuntimeAfterAbortedUpdate(snapshot)
+  return { ok: true, restored: restored.memoryRestored }
 }
 
 /** @param {{ show?: boolean, diagnostics?: boolean, stageUrl?: string,
@@ -837,6 +1220,15 @@ function revokeNoteDocument() {
  * noteV2?: { resources?: string, embeddingConfig?: () => any, embeddingRequest?: typeof import('./note-embedding.cjs').embed,
  * onService?: (service: ReturnType<typeof import('./note-formation.cjs').createNoteFormationService>) => void } }} [options] */
 async function startDesktop(options = {}) {
+  if (!activeShutdown) {
+    quitting = false
+    updatePreparing = false
+    updatePrepared = false
+    quitReleased = false
+    preparedUpdateResult = undefined
+    lastUpdateSnapshot = undefined
+  }
+  activeStartupDiagnostic = options.startupDiagnostic
   const diagnostics = options.diagnostics ?? true
   const target = resolveStageTarget(options.stageUrl)
   const profileContext = options.profileContext
@@ -940,17 +1332,15 @@ async function startDesktop(options = {}) {
     tray.on('right-click', () => tray.popUpContextMenu(trayMenu()))
   }
   registerAppDiagnostics(diagnostics, event => {
-    if(memoryDatabase?.deferQuit(event))return true
-    if (noteFormation) {
-      const service = noteFormation
-      noteFormation = undefined
+    if (memoryDatabase?.deferQuit(event)) return true
+    if (quitReleased) return false
+    const nativeRunning = Boolean(desktopObserver.isRunning?.() || desktopVisual.isRunning?.())
+    if (activeShutdown || noteFormation || nativeRunning) {
       event.preventDefault()
-      void service.close().then(
-        () => options.startupDiagnostic?.('close-complete'),
-        error => options.startupDiagnostic?.('close-failed', { code: error?.code, causeCode: error?.causeCode }),
-      ).finally(() => app.quit())
+      void shutdownDesktop({ mode: 'normal' }).finally(() => app.quit())
       return true
     }
+    quitReleased = true
     return false
   })
   screen.on('display-metrics-changed', () => {
@@ -979,6 +1369,29 @@ async function startDesktop(options = {}) {
       recordObservationStage('authorization', observationAuthorization(readStoredConfig()).status.state)
     }
     registerStorageIpc(trusted, configSaved, preserveObservationAuthorization)
+    const installed = process.platform === 'win32' && app.isPackaged
+      && fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'))
+    const updates = require('./desktop-updates.cjs').createDesktopUpdates({
+      version: app.getVersion(),
+      createUpdater: installed ? () => new (require('electron-updater').NsisUpdater)() : null,
+      prepare: prepareForUpdateInstall,
+      cancel: cancelPreparedUpdate,
+      notify(state) {
+        if (stageView && !stageView.webContents.isDestroyed())
+          stageView.webContents.send('aisling:update-state', state)
+      },
+    })
+    if (installed) {
+      // BaseUpdater schedules app.quit() even if spawn rejects before its setImmediate.
+      require('electron').autoUpdater.on('before-quit-for-update', () => {
+        if (!updates.launching()) app.prependOnceListener('before-quit', event => event.preventDefault())
+      })
+    }
+    ipcMain.handle('aisling:update', (event, action) => {
+      if (!trusted(event) || !['status', 'check', 'download', 'install'].includes(action))
+        throw new Error('Untrusted update request')
+      if (action === 'status' || !isShuttingDown()) return updates.request(action)
+    })
     if (noteFormation) {
       recordObservationStage('authorization', observationAuthorization(readStoredConfig()).status.state)
       ipcMain.handle('aisling:observation-memory:status', event => {
@@ -987,6 +1400,7 @@ async function startDesktop(options = {}) {
       })
       ipcMain.handle('aisling:observation-memory:set', (event, enabled, expectedRecipient) => {
         if (!trusted(event) || !noteFormation || typeof enabled !== 'boolean') throw new Error('untrusted-observation-settings')
+        if (isShuttingDown()) return observationAuthorization(readStoredConfig(readDesktopData())).status
         let changed = false
         try {
           updateStoredConfig(config => {
@@ -1034,11 +1448,13 @@ async function startDesktop(options = {}) {
       })
       ipcMain.handle('aisling:note-review:retry', async (event, id, attempt) => {
         if (!trusted(event) || !noteFormation) throw new Error('Untrusted Note retry request')
+        if (isShuttingDown()) return 'stale'
         try { return await noteFormation.retry(id, attempt) }
         catch (error) { throw new Error(formationFailure(error, 'prepare').code) }
       })
       ipcMain.handle('aisling:obsidian:configure', async event => {
         if (!trusted(event) || !noteFormation) throw new Error('Untrusted mirror request')
+        if (isShuttingDown()) return { running: false, error: 'Memory database unavailable.' }
         try { return await noteFormation.configureMirror(require('./obsidian-control.cjs').mirrorConfig(readStoredConfig())) }
         catch { return { running: false, error: 'Memory database unavailable.' } }
       })
@@ -1056,6 +1472,7 @@ async function startDesktop(options = {}) {
       ipcMain.handle('aisling:note-review:decide', async (event, key, approved) => {
         if (!trusted(event) || !noteFormation || typeof key !== 'string' || typeof approved !== 'boolean')
           throw new Error('Untrusted Note review decision')
+        if (isShuttingDown()) return 'cancelled'
         const service = noteFormation
         if (!approved) return service.decide(key, false)
         if (confirming) return 'busy'
@@ -1083,10 +1500,16 @@ async function startDesktop(options = {}) {
           const service = noteFormation
           if (!trusted(event) || !service) throw new Error('Untrusted Note Formation request')
           try {
+            if (isShuttingDown()) {
+              if (method === 'next') return null
+              if (method === 'flush') return
+              if (method === 'recordInteractiveObservation') return { accepted: false, reason: 'closing' }
+              throw new Error('formation-closing')
+            }
             if (method === 'next') {
               const document = noteDocument
               const job = await service.next(args[0])
-              if (job && (document !== noteDocument || !trusted(event))) {
+              if (job && (document !== noteDocument || isShuttingDown() || !trusted(event))) {
                 await service.fail(job.id, job.attempt, 'cancelled')
                 return null
               }
@@ -1189,10 +1612,10 @@ async function startDesktop(options = {}) {
     ipcMain.handle('aisling:desktop-awareness:set', (event, enabled) => {
       if (!trusted(event) || typeof enabled !== 'boolean')
         throw new Error('Untrusted desktop awareness request')
-      if (!enabled || quitting || !readDesktopAwarenessPolicy().enabled) stopDesktopAwareness()
+      if (!enabled || isShuttingDown() || !readDesktopAwarenessPolicy().enabled) stopDesktopAwareness()
       else desktopObserver.start()
       const { context: _context, ...status } = desktopObserver.status()
-      desktopMainConfig(desktopEvidence.permissions(status.enabled && !quitting && status.health !== 'unavailable'))
+      desktopMainConfig(desktopEvidence.permissions(status.enabled && !isShuttingDown() && status.health !== 'unavailable'))
       return status
     })
     ipcMain.handle('aisling:desktop-awareness:read', async (event, windowRequest) => {
@@ -1200,14 +1623,14 @@ async function startDesktop(options = {}) {
         throw new Error('Untrusted desktop awareness request')
       if (windowRequest !== undefined) {
         const { requestId, page, image } = windowRequest ?? {}
-        if (quitting || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)
+        if (isShuttingDown() || typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId)
           || typeof page !== 'boolean' || typeof image !== 'boolean') return
         const result = await desktopEvidence.observeWindow(requestId, page, image)
         return trusted(event) ? result : undefined
       }
       const { context: _context, ...current } = desktopObserver.status()
       const requestId = desktopDiagnosticsEnabled ? randomUUID() : undefined
-      if (quitting || !current.enabled || current.health === 'unavailable' || current.health === 'stopping') {
+      if (isShuttingDown() || !current.enabled || current.health === 'unavailable' || current.health === 'stopping') {
         if (current.enabled) writeDesktopDiagnostic({ type: 'sample-failed', requestId, reason: current.reason, status: current.health })
         return { ...current, requestId, available: false }
       }
@@ -1242,19 +1665,19 @@ async function startDesktop(options = {}) {
     })
     ipcMain.handle('aisling:desktop-visual:set', (event, enabled) => {
       if (!trusted(event) || typeof enabled !== 'boolean') throw new Error('Untrusted window image request')
-      if (!enabled) { stopEvidence(); return false }
+      if (!enabled || isShuttingDown()) { stopEvidence(); return false }
       return desktopEvidence.permissions(true).visual
     })
     ipcMain.handle('aisling:desktop-visual:read', async (event, stamp, ...extra) => {
       if (!trusted(event)) throw new Error('Untrusted window image request')
-      if ((stamp !== undefined && typeof stamp !== 'string') || extra.length) return
+      if (isShuttingDown() || (stamp !== undefined && typeof stamp !== 'string') || extra.length) return
       const frame = await desktopEvidence.capture(stamp)
       if (!trusted(event)) return
       return frame
     })
     ipcMain.handle('aisling:desktop-evidence:grant', (event, enabled) => {
       if (!trusted(event) || typeof enabled !== 'boolean') throw new Error('Untrusted desktop evidence request')
-      const grant = desktopEvidence.permissions(enabled)
+      const grant = desktopEvidence.permissions(enabled && !isShuttingDown())
       desktopMainConfig(grant)
       if (attentionRequest && attentionRequest.epoch !== grant.attentionEpoch) attentionRequest.controller.abort()
       return { visual: grant.visual, background: grant.background, attention: grant.attention && !!resolveJevApiKey() }
@@ -1321,4 +1744,15 @@ async function startDesktop(options = {}) {
   return createWindow({ ...options, stageUrl: target.url, noteV2: !!noteFormation })
 }
 
-module.exports = { DEFAULT_STAGE_URL, createWindow, startDesktop, enterDesktopMode, returnToStage, writeDesktopDiagnostic, desktopDiagnosticArguments }
+module.exports = {
+  DEFAULT_STAGE_URL,
+  createWindow,
+  startDesktop,
+  shutdownDesktop,
+  prepareForUpdateInstall,
+  cancelPreparedUpdate,
+  enterDesktopMode,
+  returnToStage,
+  writeDesktopDiagnostic,
+  desktopDiagnosticArguments,
+}

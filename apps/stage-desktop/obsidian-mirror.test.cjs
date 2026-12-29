@@ -8,7 +8,7 @@ const { createObsidianMirror, startObsidianMirror } = require('./memory-database
 const { startWorker } = require('./memory-database/client.cjs')
 
 async function fixture() {
-  const parent = path.resolve(__dirname, '../../artifacts/obsidian-mirror')
+  const parent = require('../../scripts/validation.cjs').fixtureRoot('obsidian-mirror')
   await fs.mkdir(parent, { recursive: true })
   const vault = await fs.mkdtemp(path.join(parent, 'test-'))
   return { vault, root: path.join(vault, 'Aisling Memory'), mirror: createObsidianMirror(vault) }

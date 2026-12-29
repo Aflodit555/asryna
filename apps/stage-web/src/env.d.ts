@@ -1,5 +1,14 @@
 /// <reference types="vite/client" />
 
+interface DesktopUpdateState {
+  version: string
+  next?: string
+  percent?: number
+  phase: 'disabled' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'ready'
+    | 'preparing' | 'launching' | 'recovering' | 'checkFailed' | 'downloadFailed'
+    | 'prepareFailed' | 'installFailed' | 'restartRequired'
+}
+
 interface Window {
   Live2DCubismCore?: unknown
   aislingDesktop?: {
@@ -27,6 +36,10 @@ interface Window {
       retry(id: string, attempt: number): Promise<string>
     }
     getMode(): Promise<'stage' | 'desktop'>
+    updates?: {
+      request(action: 'status' | 'check' | 'download' | 'install'): Promise<void>
+      onState(callback: (state: DesktopUpdateState) => void): () => void
+    }
     enterDesktopMode?(): void
     windowControls?: {
       getState(): Promise<{ maximized: boolean }>

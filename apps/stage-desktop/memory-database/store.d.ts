@@ -67,7 +67,13 @@ export interface NoteV2Authority {
   canUseObservation?(source: unknown): boolean
 }
 
-export interface NoteV2Store extends Pick<MemoryDatabaseStore, 'open' | 'close' | 'status' | 'erasedNoteIds'> {
+export interface MemoryDatabaseCloseOutcome {
+  previousState: 'closed' | 'opening' | 'ready' | 'closing' | 'failed'
+  hadWorker: boolean
+  exit: { code: number | null; signal: NodeJS.Signals | null } | null
+}
+
+export interface NoteV2Store extends Pick<MemoryDatabaseStore, 'open' | 'close' | 'closeVerified' | 'status' | 'erasedNoteIds'> {
   configureMirror(config: {enabled: boolean; vault: string}): Promise<{enabled: boolean; vault: string; running: boolean; error: string}>
   mirrorStatus(): ReturnType<NoteV2Store['configureMirror']>
   getEmbedding(id: string): Promise<NoteEmbedding | null>
@@ -106,6 +112,7 @@ export type Write =
 export interface MemoryDatabaseStore {
   open(): Promise<void>
   close(): Promise<void>
+  closeVerified?(): Promise<MemoryDatabaseCloseOutcome>
   status(): 'closed' | 'opening' | 'ready' | 'closing' | 'failed'
   createNote(note: Note): Promise<void>
   getNote(id: string): Promise<Note | null>

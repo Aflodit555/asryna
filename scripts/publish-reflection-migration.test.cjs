@@ -11,6 +11,7 @@ const native = { skip: !resources && 'Prepared native Worker required', timeout:
 async function fixture({ duplicate = false, blocked = false, question = false, enqueue = false } = {}) {
   const root = path.resolve(__dirname, '../artifacts/memory-v0.4.0-p4b/tests'); fs.mkdirSync(root, { recursive: true })
   const run = fs.realpathSync(fs.mkdtempSync(path.join(root, 'publish-'))), profile = path.join(run, 'profile'), id = randomUUID()
+  require('node:test').after(() => fs.rmSync(run, { recursive: true, force: true, maxRetries: 3 }))
   fs.mkdirSync(profile); fs.mkdirSync(path.join(profile, 'legacy-profile-archive')); fs.mkdirSync(path.join(profile, 'memory-note-v2'))
   const message = { role: 'user', content: question ? '你知道吗？我喜欢安静的房间。' : '我喜欢安静的房间。' }
   const ref = { sessionId: 'synthetic', messageIndex: 0, digest: messageDigest(message) }

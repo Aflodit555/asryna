@@ -4,7 +4,7 @@ const fs = require('node:fs'), path = require('node:path'), assert = require('no
 const { promisify } = require('node:util')
 const { execFile } = require('node:child_process')
 const [base, mode = 'read', resources] = process.argv.slice(2)
-const allowed = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p2')
+const allowed = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p2')
 const p4b = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p4b')
 assert(path.resolve(base).startsWith(allowed + path.sep) || path.resolve(base).startsWith(p4b + path.sep)
   && fs.readFileSync(path.join(path.dirname(base), '.p4b-app-validation'), 'utf8') === 'aisling-p4b-app-validation\n')

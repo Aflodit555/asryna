@@ -14,7 +14,7 @@ const { operationFingerprint } = require('./memory-database/note-v1.cjs')
 const { observationProposals } = require('./observation-contract.mjs')
 
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
-const root = path.resolve(__dirname, '../../artifacts/memory-note-only-p2')
+const root = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p2')
 const key = 'aisling.conversations.v1'
 const subject = 'profile-user'
 const message = content => ({ role: 'user', content })

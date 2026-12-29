@@ -38,6 +38,14 @@ contextBridge.exposeInMainWorld('aislingDesktop', {
     },
   } : {}),
   getMode: () => ipcRenderer.invoke('aisling:mode:get'),
+  updates: {
+    request: action => ipcRenderer.invoke('aisling:update', action),
+    onState(callback) {
+      const listener = (_event, state) => callback(state)
+      ipcRenderer.on('aisling:update-state', listener)
+      return () => ipcRenderer.removeListener('aisling:update-state', listener)
+    },
+  },
   enterDesktopMode: () => ipcRenderer.send('aisling:desktop-mode:enter'),
   windowControls: {
     getState: () => ipcRenderer.invoke('aisling:window:state'),

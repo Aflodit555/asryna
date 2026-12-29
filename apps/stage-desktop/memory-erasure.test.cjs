@@ -31,7 +31,7 @@ test('current Main authorization never invents subject identity or promotes plan
  assert.throws(()=>parse({...event,draft:{...event.draft,content:'助手已经寄送。'}},ctx),/draft-assistant-scope/)
 })
 async function fixture(){
- const root=path.resolve(__dirname,'../../artifacts/memory-organization-p17');fs.mkdirSync(root,{recursive:true})
+ const root=require('../../scripts/validation.cjs').fixtureRoot('memory-organization-p17');fs.mkdirSync(root,{recursive:true})
  const directory=fs.mkdtempSync(path.join(root,'erase-')),config={node:path.join(resources,'runtime/node.exe'),entry:path.join(resources,'worker.cjs'),file:path.join(directory,'note-v1.lbdb')}
  const store=createMemoryDatabaseStore(async()=>config,()=>{});await store.open();return {store,config,directory}
 }

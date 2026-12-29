@@ -47,7 +47,7 @@ test('native DashScope batches validate positions, dimension, type, errors and c
 })
 
 function fixture(request=async(_config,texts)=>texts.map(()=>vector())) {
-  const root=path.resolve(__dirname,'../../artifacts/memory-p7'); fs.mkdirSync(root,{recursive:true})
+  const root=require('../../scripts/validation.cjs').fixtureRoot('memory-p7'); fs.mkdirSync(root,{recursive:true})
   const profile=fs.realpathSync(fs.mkdtempSync(path.join(root,'test-'))), session={id:'synthetic',messages:[]}
   let clock=Date.UTC(2026,10,12), selected=config, enabled=true
   const readData=()=>({'aisling.conversations.v1':JSON.stringify({sessions:[session]})})
@@ -119,7 +119,7 @@ test('embedding alone never links Notes; bounded LLM organization creates canoni
 })
 
 test('built Stage reuses Provider and IPC for document/query embeddings, semantic associations and actual Core injection',native,()=>{
-  const root=path.resolve(__dirname,'../../artifacts/memory-note-only-p1');fs.mkdirSync(root,{recursive:true})
+  const root=require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p1');fs.mkdirSync(root,{recursive:true})
   const profile=fs.realpathSync(fs.mkdtempSync(path.join(root,'associative-')))
   fs.writeFileSync(path.join(profile,'.note-formation-test'),'aisling-note-formation-p1-fixture\n')
   const result=require('node:child_process').spawnSync(require('electron'),[path.join(__dirname,'note-formation-smoke.cjs'),'associative',profile,resources],{

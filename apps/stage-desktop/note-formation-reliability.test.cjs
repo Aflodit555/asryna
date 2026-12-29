@@ -8,7 +8,7 @@ const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const native = { skip: !resources && 'Prepared isolated Worker required', timeout: 60000 }
 
 function fixture(options = {}) {
-  const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p1')
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p1')
   fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'reliability-')))
   const input = { id: 'synthetic', messages: ['我喜欢蓝色。', '我喜欢安静的地方。', '这个偏好只是我的报告。'].map(content => ({ role: 'user', content })) }

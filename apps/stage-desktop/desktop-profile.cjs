@@ -17,6 +17,7 @@ const DEV_PROFILE_DIRNAME = 'asryna-dev-profile'
 const DEV_CACHE_DIRNAME = 'asryna-dev-cache'
 
 const lockEntries = ['lockfile', 'SingletonLock', 'SingletonCookie', 'SingletonSocket']
+const LOCK_ENTRY_SET = new Set(lockEntries)
 const ALLOWED_INITIALIZING_ENTRIES = new Set([
   initReceiptFile,
   `${initReceiptFile}.tmp`,
@@ -29,7 +30,6 @@ const ALLOWED_INITIALIZING_ENTRIES = new Set([
   'memory-erasure.v1.json',
   'memory-erasure.v1.json.tmp',
   'memory-note-v2',
-  ...lockEntries,
 ])
 
 const check = (value, code = 'invalid-unified-memory-profile') => {
@@ -156,6 +156,33 @@ function assertCanonicalTargetDirectory(targetPath, errorCode = 'canonical-memor
   return pending.length ? path.join(realProbe, ...pending) : realProbe
 }
 
+/**
+ * Checks whether a direct child entry of `profileDir` is a known Chromium/Electron
+ * single-instance lock artifact (never a directory). Lock files are never deleted
+ * or modified during profile inspection.
+ *
+ * @param {string} profileDir
+ * @param {string} entryName
+ */
+function isKnownLockEntry(profileDir, entryName) {
+  if (!LOCK_ENTRY_SET.has(entryName)) return false
+  const info = fs.lstatSync(path.join(profileDir, entryName), { throwIfNoEntry: false })
+  return Boolean(info && !info.isDirectory())
+}
+
+/**
+ * Lists meaningful entries in a target profile directory, excluding known
+ * non-directory Chromium/Electron single-instance lock artifacts.
+ *
+ * @param {string} directory
+ * @param {string} [errorCode]
+ */
+function readProfileContentEntries(directory, errorCode = 'corrupt-memory-profile') {
+  const canonical = assertCanonicalTargetDirectory(directory, errorCode)
+  if (!fs.existsSync(canonical)) return []
+  return fs.readdirSync(canonical).filter(name => !isKnownLockEntry(canonical, name))
+}
+
 function validateStoreDataObject(data, code) {
   check(data && typeof data === 'object' && !Array.isArray(data), code)
   if (data['aisling.conversations.v1'] !== undefined) {
@@ -227,7 +254,7 @@ function readInitializedProfile(profile) {
     return state
   }
 
-  for (const name of fs.readdirSync(profile)) {
+  for (const name of readProfileContentEntries(profile, code)) {
     check(ALLOWED_INITIALIZING_ENTRIES.has(name), code)
   }
   if (exists(path.join(profile, 'memory-authority'))) {
@@ -261,7 +288,7 @@ function inspectProfileDirectory(directory, context = {}) {
   if (!fs.existsSync(profile)) {
     return { status: 'fresh', profile }
   }
-  const entries = fs.readdirSync(profile).filter(name => !lockEntries.includes(name))
+  const entries = readProfileContentEntries(profile)
   if (entries.length === 1 && entries[0] === initReceiptFile + '.tmp') {
     const file = path.join(profile, entries[0])
     const stat = fs.lstatSync(file)
@@ -406,9 +433,7 @@ function commitInitializedProfile(directory) {
 }
 
 function directoryEntryCount(directory) {
-  const canonical = assertCanonicalTargetDirectory(directory, 'corrupt-memory-profile')
-  if (!fs.existsSync(canonical)) return 0
-  return fs.readdirSync(canonical).length
+  return readProfileContentEntries(directory, 'corrupt-memory-profile').length
 }
 
 function windowsRuntimeBase(home, env) {
@@ -542,7 +567,8 @@ function resolveProfileLayout(app, options = {}) {
         path.join(rawAppData, FORMAL_PROFILE_NAME),
       ]) {
         try {
-          if (fs.statSync(candidate, { throwIfNoEntry: false })?.isDirectory() && fs.readdirSync(candidate).length > 0
+          if (fs.statSync(candidate, { throwIfNoEntry: false })?.isDirectory()
+            && readProfileContentEntries(candidate).length > 0
             && !exists(path.join(candidate, retiredFile))) {
             detectedUserProfiles.push(candidate)
           }
@@ -668,6 +694,10 @@ module.exports = {
   readInitializedProfile,
   defaultInitialDesktopConfig,
   defaultInitialDesktopStoreData,
+  lockEntries,
+  isKnownLockEntry,
+  readProfileContentEntries,
+  directoryEntryCount,
   retiredFile,
   archiveName,
   maintenanceFile,

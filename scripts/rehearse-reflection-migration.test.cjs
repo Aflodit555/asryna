@@ -8,6 +8,7 @@ const native = { skip: !resources && 'Prepared isolated Worker required', timeou
 async function fixture() {
   const root = path.resolve(__dirname, '../artifacts/memory-v0.4.0-p4a/tests'); fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'review-'))), id = randomUUID()
+  require('node:test').after(() => fs.rmSync(profile, { recursive: true, force: true, maxRetries: 3 }))
   const message = { role: 'user', content: '我喜欢安静的房间。' }, ref = { sessionId: 'synthetic', messageIndex: 0, digest: messageDigest(message) }
   const data = { 'aisling.conversations.v1': JSON.stringify({ sessions: [{ id: ref.sessionId, messages: [message] }] }) }
   const raw = path.join(profile, 'aisling-store.json'); fs.writeFileSync(raw, JSON.stringify(data))
@@ -53,5 +54,6 @@ test('formal/unmarked destinations, incomplete review, non-A operations and unre
   await assert.rejects(rehearse({ ...f, resources }), /shared file/)
   const linked = await fixture()
   fs.symlinkSync(path.join(linked.profile, 'legacy-profile-archive'), path.join(linked.profile, 'linked-archive'), 'junction')
-  await assert.rejects(rehearse({ ...linked, resources }), /contains a link/)
+  try { await assert.rejects(rehearse({ ...linked, resources }), /contains a link/) }
+  finally { fs.unlinkSync(path.join(linked.profile, 'linked-archive')) }
 })

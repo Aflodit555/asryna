@@ -23,7 +23,7 @@ const { databasePath, authority } = require('./memory-authority.cjs')
 const transfer = require('../../scripts/unify-memory-profile.cjs')
 
 const workerResources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
-const root = path.resolve(__dirname, '../../artifacts/stage1-productization-tests')
+const root = require('../../scripts/validation.cjs').fixtureRoot('stage1-productization-tests')
 fs.mkdirSync(root, { recursive: true })
 
 function makeTempDir(prefix = 'case-') {

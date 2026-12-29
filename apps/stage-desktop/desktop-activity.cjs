@@ -1,10 +1,29 @@
-const { spawn } = require('node:child_process')
-const path = require('node:path')
+const { ChildProcess, spawn } = require('node:child_process')
 const readline = require('node:readline')
 const { createHash } = require('node:crypto')
 
 const REQUEST_TIMEOUT_MS = 5000
 const NATIVE_CLOCK_SKEW_MS = 16
+const DEFAULT_EOF_TIMEOUT_MS = 1500
+const DEFAULT_KILL_TIMEOUT_MS = 2000
+
+/**
+ * Races an exit promise against a bounded timeout without leaking timers.
+ * @template T
+ * @param {Promise<T>} promise
+ * @param {number} timeoutMs
+ * @returns {Promise<{ exited: true, value: T } | { exited: false }>}
+ */
+function waitWithTimeout(promise, timeoutMs) {
+  let timer
+  const timeout = new Promise(resolve => {
+    timer = setTimeout(() => resolve({ exited: /** @type {const} */ (false) }), Math.max(1, timeoutMs))
+  })
+  return Promise.race([
+    promise.then(value => ({ exited: /** @type {const} */ (true), value })),
+    timeout,
+  ]).finally(() => clearTimeout(timer))
+}
 
 /** Clamp small native/Node wall-clock disagreement before exposing a sample. */
 function nativeCaptureTime(capturedAt, receivedAt, maxAge, sentAt = 0) {
@@ -57,10 +76,38 @@ const STABLE_SESSION_MS = 30_000
 const MAX_SAMPLE_AGE_MS = 30_000
 
 /** @typedef {'disabled'|'starting'|'ready'|'unavailable'|'stopping'} KernelHealth */
-/** @typedef {{ process: import('node:child_process').ChildProcessWithoutNullStreams, reports: import('node:readline').Interface, initialized: boolean, retiring?: string }} Kernel */
+/**
+ * @typedef {{
+ *   ok: boolean,
+ *   status: 'not-running' | 'exited' | 'killed' | 'kill-failed' | 'timeout',
+ *   via?: 'eof' | 'kill',
+ *   reason?: string,
+ *   pid?: number,
+ *   forced: boolean,
+ *   code?: number | null,
+ *   signal?: NodeJS.Signals | null,
+ * }} NativeStopResult
+ */
+/**
+ * @typedef {{
+ *   process: import('node:child_process').ChildProcessWithoutNullStreams,
+ *   reports: import('node:readline').Interface,
+ *   initialized: boolean,
+ *   retiring?: string,
+ *   killed: boolean,
+ *   killFailed: boolean,
+ *   stdinEnded: boolean,
+ *   spawnFailed: boolean,
+ *   exited: boolean,
+ *   eofTimer?: ReturnType<typeof setTimeout>,
+ *   exitPromise: Promise<{ code: number | null, signal: NodeJS.Signals | null }>,
+ *   stopOperation?: Promise<NativeStopResult>,
+ * }} Kernel
+ */
 /** @typedef {{ enabled: boolean, health: KernelHealth, reason: string, available: boolean, revision: number }} KernelStatus */
 
 /** @param {{ executable?: string | (() => string), ownPid?: number, spawnImpl?: typeof spawn,
+ * eofTimeoutMs?: number, killTimeoutMs?: number,
  * onStatus?: (status: KernelStatus) => void, diagnostic?: (record: Record<string, unknown>) => void }} [options] */
 function createDesktopObserver(options = {}) {
   /** @returns {string} */
@@ -69,9 +116,12 @@ function createDesktopObserver(options = {}) {
     : (options.executable ?? require('./desktop-resources.cjs').resolveDesktopResources().kernelExecutable)
   const spawnImpl = options.spawnImpl ?? spawn
   const ownPid = String(options.ownPid ?? process.pid)
+  const defaultEofTimeoutMs = options.eofTimeoutMs ?? DEFAULT_EOF_TIMEOUT_MS
+  const defaultKillTimeoutMs = options.killTimeoutMs ?? DEFAULT_KILL_TIMEOUT_MS
   /** @type {Kernel | undefined} */
   let kernel
   let enabled = false
+  let shuttingDown = false
   /** @type {KernelHealth} */
   let health = 'disabled'
   let reason = ''
@@ -111,22 +161,57 @@ function createDesktopObserver(options = {}) {
   }
 
   function scheduleRestart() {
-    if (!enabled || kernel || restartTimer || retries >= RESTART_DELAYS_MS.length) return
+    if (shuttingDown || !enabled || kernel || restartTimer || retries >= RESTART_DELAYS_MS.length) return
     restartTimer = setTimeout(() => {
       restartTimer = undefined
-      if (enabled && !kernel) launch()
+      if (!shuttingDown && enabled && !kernel) launch()
     }, RESTART_DELAYS_MS[retries++])
   }
 
   /** @param {Kernel} current */
-  function retire(current, cause) {
+  function endKernelStdin(current) {
+    if (current.exited || current.killed || current.stdinEnded) return
+    current.stdinEnded = true
+    try {
+      if (!current.process.stdin.destroyed) current.process.stdin.end()
+    } catch {
+      // Broken pipe during shutdown will fall back to bounded kill if needed.
+    }
+  }
+
+  /** @param {Kernel} current */
+  function killKernelProcess(current) {
+    clearTimeout(current.eofTimer)
+    current.eofTimer = undefined
+    if (current.exited || current.killed) return
+    current.killed = true
+    try {
+      const ok = current.process.kill()
+      if (ok === false && !current.exited) current.killFailed = true
+    } catch {
+      current.killFailed = true
+    }
+  }
+
+  /**
+   * @param {Kernel} current
+   * @param {string} cause
+   * @param {boolean} [graceful]
+   */
+  function retire(current, cause, graceful = false) {
     if (kernel !== current || current.retiring) return
     current.retiring = cause
     current.reports.close()
     clearReading(cause)
-    transition(enabled ? 'unavailable' : 'stopping', cause)
-    // Keep this generation installed until exit (or close for a failed spawn).
-    current.process.kill()
+    transition(enabled && !shuttingDown ? 'unavailable' : 'stopping', cause)
+    if (graceful) {
+      endKernelStdin(current)
+      current.eofTimer = setTimeout(() => killKernelProcess(current), defaultEofTimeoutMs)
+      current.eofTimer.unref?.()
+      return
+    }
+    // Fault/timeout retirements terminate the broken generation immediately and wait for exit.
+    killKernelProcess(current)
   }
 
   /** @param {Kernel} current */
@@ -148,6 +233,7 @@ function createDesktopObserver(options = {}) {
   }
 
   function launch() {
+    if (shuttingDown) return
     transition('starting')
     trace('kernel-start')
     let child
@@ -160,8 +246,22 @@ function createDesktopObserver(options = {}) {
       return
     }
     const reports = readline.createInterface({ input: child.stdout })
+    const isRealProcess = typeof ChildProcess === 'function' && child instanceof ChildProcess
+    /** @type {(value: { code: number | null, signal: NodeJS.Signals | null }) => void} */
+    let resolveExit = () => {}
+    const exitPromise = new Promise(resolve => { resolveExit = resolve })
     /** @type {Kernel} */
-    const current = kernel = { process: child, reports, initialized: false }
+    const current = kernel = {
+      process: child,
+      reports,
+      initialized: false,
+      killed: false,
+      killFailed: false,
+      stdinEnded: false,
+      spawnFailed: false,
+      exited: false,
+      exitPromise,
+    }
 
     reports.on('line', line => {
       if (kernel !== current || current.retiring) return
@@ -201,26 +301,61 @@ function createDesktopObserver(options = {}) {
       pending.resolve(snapshot)
     })
 
-    const ended = () => {
-      if (kernel !== current) return
-      const cause = current.retiring ?? 'kernel-exited'
+    let recordedCode = null
+    let recordedSignal = null
+    let exitEventSeen = false
+
+    const finalizeExit = (code = recordedCode, signal = recordedSignal) => {
+      if (current.exited) return
+      current.exited = true
+      clearTimeout(current.eofTimer)
+      current.eofTimer = undefined
+      child.removeListener('exit', onExit)
+      child.removeListener('close', onClose)
       reports.close()
-      kernel = undefined
-      clearReading(cause)
-      transition(enabled ? 'unavailable' : 'disabled', enabled ? cause : '')
-      trace('kernel-exit', cause)
-      scheduleRestart()
+      if (kernel === current) {
+        const cause = current.retiring ?? 'kernel-exited'
+        kernel = undefined
+        clearReading(cause)
+        transition(enabled && !shuttingDown ? 'unavailable' : 'disabled', enabled && !shuttingDown ? cause : '')
+        trace('kernel-exit', cause)
+        if (!shuttingDown) scheduleRestart()
+      }
+      resolveExit({ code: code ?? null, signal: signal ?? null })
     }
-    child.once('exit', ended)
-    child.once('close', ended)
+
+    function onExit(code, signal) {
+      exitEventSeen = true
+      recordedCode = code ?? null
+      recordedSignal = signal ?? null
+      if (!isRealProcess) {
+        finalizeExit(recordedCode, recordedSignal)
+        return
+      }
+      // Ensure stdio pipes release promptly once the Win32 process has terminated.
+      try { child.stdin?.destroy?.() } catch {}
+      try { child.stdout?.destroy?.() } catch {}
+    }
+
+    function onClose(code, signal) {
+      if (!exitEventSeen) {
+        recordedCode = code ?? null
+        recordedSignal = signal ?? null
+      }
+      finalizeExit(recordedCode, recordedSignal)
+    }
+
+    child.once('exit', onExit)
+    child.once('close', onClose)
     child.on('error', () => {
       if (kernel !== current || current.retiring) return
       if (child.pid) retire(current, 'kernel-io')
       else {
         current.retiring = 'kernel-start-failed'
+        current.spawnFailed = true
         reports.close()
         clearReading(current.retiring)
-        transition(enabled ? 'unavailable' : 'stopping', current.retiring)
+        transition(enabled && !shuttingDown ? 'unavailable' : 'stopping', current.retiring)
       }
     })
     child.stdin.on('error', () => retire(current, 'kernel-io'))
@@ -228,6 +363,7 @@ function createDesktopObserver(options = {}) {
   }
 
   function start() {
+    if (shuttingDown) return status()
     if (!enabled) {
       enabled = true
       retries = 0
@@ -243,7 +379,7 @@ function createDesktopObserver(options = {}) {
     restartTimer = undefined
     if (kernel) {
       if (kernel.retiring) transition('stopping', 'disabled')
-      else retire(kernel, 'disabled')
+      else retire(kernel, 'disabled', true)
     } else {
       clearReading('disabled')
       transition('disabled')
@@ -251,11 +387,111 @@ function createDesktopObserver(options = {}) {
     return status()
   }
 
+  /**
+   * Awaitable stop for `kernel.exe`: stops accepting new tasks, blocks auto-restart,
+   * prefers `stdin` EOF graceful exit, escalates to `kill()` on bounded timeout,
+   * and confirms actual OS process exit before returning.
+   *
+   * @param {{ shutdown?: boolean, eofTimeoutMs?: number, killTimeoutMs?: number }} [stopOptions]
+   * @returns {Promise<NativeStopResult>}
+   */
+  async function stopAsync(stopOptions = {}) {
+    if (stopOptions.shutdown) shuttingDown = true
+    enabled = false
+    clearTimeout(restartTimer)
+    restartTimer = undefined
+    clearReading('disabled')
+
+    const current = kernel
+    if (!current || current.exited || (current.spawnFailed && !current.process.pid)) {
+      if (current && current.spawnFailed && !current.process.pid && kernel === current) {
+        kernel = undefined
+      }
+      transition('disabled')
+      return { ok: true, status: 'not-running', forced: false }
+    }
+
+    if (!current.retiring) {
+      current.retiring = 'disabled'
+      current.reports.close()
+      transition('stopping', 'disabled')
+    } else {
+      transition('stopping', 'disabled')
+    }
+
+    // Take ownership of any background graceful-stop timer so stopAsync uses deterministic bounds.
+    clearTimeout(current.eofTimer)
+    current.eofTimer = undefined
+
+    if (current.stopOperation) return current.stopOperation
+
+    const eofMs = stopOptions.eofTimeoutMs ?? defaultEofTimeoutMs
+    const killMs = stopOptions.killTimeoutMs ?? defaultKillTimeoutMs
+    const pid = current.process.pid
+
+    current.stopOperation = /** @type {() => Promise<NativeStopResult>} */ (async () => {
+      if (!current.killed) {
+        endKernelStdin(current)
+        const graceful = await waitWithTimeout(current.exitPromise, eofMs)
+        if (graceful.exited) {
+          return {
+            ok: true,
+            status: current.killed ? 'killed' : 'exited',
+            via: current.killed ? 'kill' : 'eof',
+            pid,
+            forced: current.killed,
+            code: graceful.value.code,
+            signal: graceful.value.signal,
+          }
+        }
+        killKernelProcess(current)
+      }
+
+      const terminated = await waitWithTimeout(current.exitPromise, killMs)
+      if (terminated.exited) {
+        return {
+          ok: true,
+          status: 'killed',
+          via: 'kill',
+          pid,
+          forced: true,
+          code: terminated.value.code,
+          signal: terminated.value.signal,
+        }
+      }
+
+      return {
+        ok: false,
+        status: current.killFailed ? 'kill-failed' : 'timeout',
+        reason: current.killFailed ? 'kernel-kill-failed' : 'kernel-stop-timeout',
+        pid,
+        forced: true,
+      }
+    })().finally(() => {
+      current.stopOperation = undefined
+    })
+
+    return current.stopOperation
+  }
+
+  /** @param {boolean} active */
+  function setShutdownMode(active) {
+    shuttingDown = Boolean(active)
+    if (shuttingDown) {
+      clearTimeout(restartTimer)
+      restartTimer = undefined
+    }
+  }
+
+  function isRunning() {
+    return Boolean(kernel && !kernel.exited && !(kernel.spawnFailed && !kernel.process.pid))
+  }
+
   function request() {
     return new Promise((resolve, reject) => {
       const current = kernel
-      if (!enabled || !current || current.retiring || current.process.stdin.destroyed) {
-        reject(new Error(reason || 'kernel-not-running'))
+      if (shuttingDown || !enabled || !current || current.retiring || current.process.stdin.destroyed) {
+        reject(new Error(reason || (shuttingDown ? 'stopping' : 'kernel-not-running')))
         return
       }
       if (waiter) {
@@ -268,7 +504,7 @@ function createDesktopObserver(options = {}) {
     })
   }
 
-  return { start, stop, status, request }
+  return { start, stop, stopAsync, setShutdownMode, isRunning, status, request }
 }
 
 module.exports = { createDesktopObserver, normalizeKernelState, observationTextFingerprint, nativeCaptureTime }

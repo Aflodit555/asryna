@@ -4,7 +4,7 @@ const { createNoteV2Store } = require('./memory-database/store.cjs'), { messageD
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const native = { skip: !resources && 'Prepared isolated Worker required', timeout: 140000 }
 async function fixture() {
-  const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p4b/tests'); fs.mkdirSync(root, { recursive: true })
+  const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p4b/tests'); fs.mkdirSync(root, { recursive: true })
   const profile = fs.realpathSync(fs.mkdtempSync(path.join(root, 'privacy-')))
   const a = { id: 'source-a', title: 'synthetic', createdAt: 1, updatedAt: 1, messages: [{ role: 'user', content: '灯塔 source-private 报告。' }] }
   const b = { ...a, id: 'source-b', messages: [{ role: 'user', content: '灯塔 public-retained 报告。' }] }

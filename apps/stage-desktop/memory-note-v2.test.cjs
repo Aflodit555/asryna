@@ -29,7 +29,7 @@ const erasure = (evidence, sessionIds = []) => ({ operationId: randomUUID(), evi
 
 function fixture(name, work) {
   test(name, { skip: !resources && 'Set AISLING_MEMORY_DB_P0_TEST_RESOURCES to prepared resources', timeout: 60_000 }, async () => {
-    const artifacts = resolve(__dirname, '../../artifacts/memory-note-only-p0')
+    const artifacts = require('../../scripts/validation.cjs').fixtureRoot('memory-note-only-p0')
     mkdirSync(artifacts, { recursive: true })
     const directory = realpathSync(mkdtempSync(join(artifacts, 'test-')))
     const config = { node: join(resources, 'runtime/node.exe'), entry: join(resources, 'worker.cjs'), file: join(directory, NOTE_V2_FILE) }

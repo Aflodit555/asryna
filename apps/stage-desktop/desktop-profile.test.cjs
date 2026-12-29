@@ -3,7 +3,7 @@ const { test } = require('node:test')
 const { randomUUID } = require('node:crypto')
 const { configureDefaultProfile, readUnifiedProfile, receiptFile, retiredFile, archiveName, maintenanceFile } = require('./desktop-profile.cjs')
 const transfer = require('../../scripts/unify-memory-profile.cjs')
-const root = path.resolve(__dirname, '../../artifacts/memory-v0.4.0-p2/tests')
+const root = require('../../scripts/validation.cjs').fixtureRoot('memory-v0.4.0-p2/tests')
 fs.mkdirSync(root, { recursive: true })
 const resources = process.env.AISLING_MEMORY_DB_P0_TEST_RESOURCES
 const fresh = () => fs.realpathSync(fs.mkdtempSync(path.join(root, 'profile-')))

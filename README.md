@@ -4,7 +4,7 @@ Asryna is a Live2D AI companion for Windows. It holds streaming conversations, c
 
 Asryna, formerly known as Project Aisling, takes its new name with the v0.4.2 release. Existing profiles, conversations, permissions and vault links keep their original storage identifiers.
 
-**v0.4.3** · Windows Electron desktop app and browser development preview. See the [changelog](CHANGELOG.md).
+**v0.4.4** · Windows x64 desktop app and browser development preview. See the [changelog](CHANGELOG.md).
 
 See the [v0.4.0 Memory baseline verification](docs/release-v0.4.0.md) for the earlier Note v2 and Obsidian results, and `docs/research/` for v0.4.1 perception, latency, memory recall, and workspace verification records. Long-term model quality and installer distribution require separate validation.
 
@@ -13,6 +13,14 @@ See the [v0.4.0 Memory baseline verification](docs/release-v0.4.0.md) for the ea
 - **Chat** with a Live2D character with gaze, expression, speech-driven mouth animation, and streaming responses. Switch between saved conversations, attach images to image-capable chat models, and configure the chat service in **Settings → Consciousness**. Verified DashScope / Alibaba MaaS routes use non-thinking streaming defaults and report streamed token usage.
 - **Use Memory & Experiential Recall** in **Settings → Memory**. Memory starts off; turning on **Enable memory** unifies Note v2 formation, organization, and recall backed by LadybugDB and original evidence. Configure DashScope Embedding credentials (reused or dedicated) directly on the page. Optionally authorize **Observation memory** (with an explicit consent dialog) so factual desktop and media observations can be deduplicated, embedded (on same-host verified routes), and recalled naturally across sessions and languages. Revoking **Observation memory** stops new observation memory writes and initiates erasure of stored observation notes and embeddings. **Obsidian mirror** exports managed Markdown notes and links to a selected vault. See [Memory](docs/memory.md) and [Obsidian Mirror](docs/obsidian-memory-mirror.md).
 - **Listen to replies** with **Browser / System Voice** or **Alibaba (DashScope TTS)** in **Settings → Speech**. Configure Alibaba credentials in that page if you choose that service.
+
+## Install and update on Windows
+
+1. Download `Asryna-Setup-0.4.4-x64.exe` from [GitHub Releases](https://github.com/Aflodit555/asryna/releases/latest).
+2. Run the installer on Windows 10 or 11 (64-bit). Use the default folder or select a dedicated, empty folder your account can write to. The app includes its desktop runtime.
+3. Open Asryna from the Start menu. The current installer is unsigned, so Windows may show a SmartScreen warning.
+
+Already installed? Open **Settings → General → Check for updates**. If an update is available, choose **Download now**, then **Restart and update** when the download finishes. Your settings, conversations and memory are kept. For a manual upgrade, quit Asryna and run the new installer.
 
 ## Desktop Awareness & Controlled Read-Only Workspace
 
@@ -33,7 +41,7 @@ Asryna collects and filters observations locally. Turning off **Enable desktop a
 
 ## Run from source and stage for Windows
 
-Asryna initializes a fresh local desktop profile automatically on first launch while preserving continuity for existing `-note-v2` profiles. Signed installers and auto-updates are not included yet; you can run from source or stage an unsigned standalone Windows x64 directory. Review the [Live2D resource requirements](apps/stage-web/public/live2d/README.md) before building or sharing a copy.
+Asryna initializes a fresh local desktop profile automatically on first launch while preserving continuity for existing `-note-v2` profiles. You can also run from source or build an unsigned Windows x64 installer. Review the [Live2D resource requirements](apps/stage-web/public/live2d/README.md) before building or sharing a copy.
 
 Use Node.js 22.12 or later and the pnpm version pinned in [package.json](package.json). Desktop native collection also requires Windows, CMake 3.25+, MSVC with C++23 support, and the Windows SDK.
 
@@ -52,6 +60,7 @@ Development commands default to an isolated profile (or explicit `AISLING_DEV_PR
 | `pnpm start:desktop` | Builds the renderer and opens the same Desktop app via `aisling://stage` without Vite. |
 | `pnpm start:user` / `pnpm start:desktop:user` | Launches dev or built Desktop against the standard user profile. |
 | `pnpm stage:windows <target> <cache> <vc-redist>` | Stages an unsigned standalone Windows x64 directory (`Asryna.exe`, built renderer, native capture/kernel, and integrity-checked UTF-8 LadybugDB Worker). |
+| `pnpm installer:windows <cache> <vc-redist>` | Uses the same verified inputs to build an unsigned per-user x64 NSIS installer in `artifacts/installer/`. Exit Asryna before reinstalling. Choose a dedicated empty folder on first install. Uninstall keeps the profile. |
 | `pnpm dev` | Browser preview at `http://localhost:5174`. Native desktop observation and the Desktop Note database require Electron. |
 
 ## Develop and verify

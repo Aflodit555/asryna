@@ -1778,7 +1778,115 @@ function createNoteFormationService({ profile, resources, readData: readRawData,
       await settleRecorded(state.batches.find(row => row.id === batch.id))
       return state.batches.find(row => row.id === batch.id)?.items[index].status ?? 'stale'
     }),
-    close() { closing = true; embeddingAbort?.abort(); for (const controller of queryAborts) controller.abort(); clearTimeout(organizationTimer); return queue(() => store.close()) },
+    close() {
+      closing = true
+      observationCollector.interrupt()
+      embeddingAbort?.abort()
+      for (const controller of queryAborts) controller.abort()
+      clearTimeout(organizationTimer)
+      organizationTimer = undefined
+      return queue(() => store.close())
+    },
+    shutdownForUpdate() {
+      observationCollector.interrupt()
+      embeddingGeneration++
+      embeddingAbort?.abort()
+      for (const controller of queryAborts) controller.abort()
+      clearTimeout(organizationTimer)
+      organizationTimer = undefined
+      return queue(async () => {
+        const isActiveSettlingBatch = row => row.status === 'settling'
+          && (row.items?.some(item => item.approved) || autonomous && consent())
+        const hasUnknownOutcomes = () => state.batches.some(row => row.items?.some(item => item.status === 'outcome-unknown'))
+        const hasSettlingSemantic = () => Boolean(autonomous && consent()
+          && state.organization?.tasks.some(task => task.semantic?.status === 'settling'))
+        const needsSettlement = privacy.pending()
+          || state.batches.some(isActiveSettlingBatch)
+          || hasUnknownOutcomes()
+          || hasSettlingSemantic()
+          || store.status() === 'failed'
+
+        if (needsSettlement) {
+          closing = false
+          try {
+            await recover()
+          } catch (error) {
+            closing = true
+            await store.close().catch(() => {})
+            return {
+              ok: false,
+              reason: 'memory-settlement-failed',
+              code: error?.code ?? error?.message ?? 'recovery-failed',
+            }
+          }
+          if (privacy.pending()) {
+            closing = true
+            await store.close().catch(() => {})
+            return { ok: false, reason: 'erasure-pending' }
+          }
+          if (hasUnknownOutcomes() || state.batches.some(isActiveSettlingBatch)) {
+            closing = true
+            await store.close().catch(() => {})
+            return { ok: false, reason: 'unsettled-formation-write' }
+          }
+          if (hasSettlingSemantic()) {
+            closing = true
+            await store.close().catch(() => {})
+            return { ok: false, reason: 'unsettled-organization-write' }
+          }
+        }
+
+        closing = true
+        let outcome
+        try {
+          outcome = typeof store.closeVerified === 'function'
+            ? await store.closeVerified()
+            : await store.close().then(() => ({ previousState: 'ready', hadWorker: false, exit: null }))
+        } catch (error) {
+          return {
+            ok: false,
+            reason: error?.code === 'shutdown-timeout' || error?.code === 'request-timeout'
+              ? 'worker-close-timeout'
+              : 'worker-close-failed',
+            code: error?.code ?? error?.message ?? 'close-failed',
+          }
+        }
+
+        if (outcome.previousState === 'failed') {
+          return { ok: false, reason: 'database-state-unconfirmed' }
+        }
+        if (outcome.hadWorker && (!outcome.exit || outcome.exit.code !== 0 || outcome.exit.signal)) {
+          return {
+            ok: false,
+            reason: 'worker-unclean-exit',
+            exit: outcome.exit,
+          }
+        }
+        if (store.status() !== 'closed') {
+          return { ok: false, reason: 'database-not-closed', status: store.status() }
+        }
+
+        return {
+          ok: true,
+          status: 'closed',
+          hadWorker: outcome.hadWorker,
+          exit: outcome.exit,
+        }
+      })
+    },
+    resume() {
+      return queue(async () => {
+        closing = false
+        mirrorEpoch = -1
+        synchronized = -1
+        publishedRecall = undefined
+        recallVersion = randomUUID()
+        if (!organizationTimer) wakeOrganization()
+        if (store.status() !== 'ready') {
+          await ready()
+        }
+      })
+    },
     delivered(sessionId, indices) {
       return queue(async () => {
         check(consent() && id(sessionId) && !isObservationId(sessionId) && Array.isArray(indices) && indices.length >= 1 && indices.length <= 2
